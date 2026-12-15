@@ -53,6 +53,16 @@ interface DerienStatus {
   website: string;
   instagram: string;
   knowledge_count: number;
+  approved_knowledge_count: number;
+  pending_knowledge_count: number;
+  knowledge_sources: {
+    id: string;
+    kind: string;
+    status: string;
+    url: string;
+    label: string;
+    last_refreshed_at: string | null;
+  }[];
   personality_name: string | null;
   confirmation_needed: string[];
   poc_simulated: boolean;
@@ -347,7 +357,23 @@ export function SettingsPage() {
                 </tr>
                 <tr>
                   <td>Knowledge items</td>
-                  <td>{derien.knowledge_count} approved from public site scrape</td>
+                  <td>
+                    {derien.knowledge_count} total — {derien.approved_knowledge_count} approved,{" "}
+                    {derien.pending_knowledge_count} pending approval (dynamic website extract)
+                  </td>
+                </tr>
+                <tr>
+                  <td>Knowledge sources</td>
+                  <td>
+                    {(derien.knowledge_sources || []).length === 0
+                      ? "None registered"
+                      : derien.knowledge_sources.map((s) => (
+                          <div key={s.id}>
+                            {s.kind}: {s.label || s.url}{" "}
+                            <code>({s.status})</code>
+                          </div>
+                        ))}
+                  </td>
                 </tr>
                 <tr>
                   <td>Social delivery</td>

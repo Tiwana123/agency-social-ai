@@ -72,6 +72,7 @@ export interface Escalation {
 export interface KnowledgeItem {
   id: string;
   brand_id: string;
+  source_id?: string | null;
   title: string;
   content: string;
   knowledge_type: string;
@@ -80,7 +81,23 @@ export interface KnowledgeItem {
   conflict_flag: boolean;
   conflict_notes: string | null;
   refresh_daily: boolean;
+  last_refreshed_at?: string | null;
   created_at: string;
+}
+
+export interface KnowledgeSource {
+  id: string;
+  brand_id: string;
+  kind: string;
+  label: string;
+  url: string;
+  status: string;
+  refresh_daily: boolean;
+  last_refreshed_at: string | null;
+  last_error: string | null;
+  meta: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Personality {

@@ -66,6 +66,18 @@ class KnowledgeApproval(str, enum.Enum):
     proposed = "proposed"
 
 
+class KnowledgeSourceKind(str, enum.Enum):
+    website = "website"
+    instagram = "instagram"
+    other = "other"
+
+
+class KnowledgeSourceStatus(str, enum.Enum):
+    active = "active"
+    awaiting_meta = "awaiting_meta"
+    disabled = "disabled"
+
+
 class MessageChannel(str, enum.Enum):
     ig_dm = "ig_dm"
     fb_messenger = "fb_messenger"
@@ -215,6 +227,39 @@ class AIPersonality(Base, TimestampMixin):
     brand: Mapped[Brand] = relationship("Brand", back_populates="personality")
 
 
+class BrandKnowledgeSource(Base, TimestampMixin):
+    """Registered external knowledge sources for a brand (website, Instagram, etc.)."""
+
+    __tablename__ = "brand_knowledge_sources"
+    __table_args__ = (
+        UniqueConstraint("brand_id", "url", name="uq_brand_knowledge_source_url"),
+        Index("ix_knowledge_sources_brand", "brand_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)
+    brand_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("brands.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[KnowledgeSourceKind] = mapped_column(
+        Enum(KnowledgeSourceKind, name="knowledge_source_kind"),
+        default=KnowledgeSourceKind.website,
+        nullable=False,
+    )
+    label: Mapped[str] = mapped_column(String(200), default="")
+    url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    status: Mapped[KnowledgeSourceStatus] = mapped_column(
+        Enum(KnowledgeSourceStatus, name="knowledge_source_status"),
+        default=KnowledgeSourceStatus.active,
+        nullable=False,
+    )
+    refresh_daily: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_refreshed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+    brand: Mapped[Brand] = relationship("Brand", backref="knowledge_sources")
+
+
 class KnowledgeItem(Base, TimestampMixin):
     __tablename__ = "knowledge_items"
     __table_args__ = (Index("ix_knowledge_brand_approval", "brand_id", "approval_status"),)
@@ -222,6 +267,12 @@ class KnowledgeItem(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)
     brand_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("brands.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("brand_knowledge_sources.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -243,6 +294,7 @@ class KnowledgeItem(Base, TimestampMixin):
     embeddings: Mapped[list[KnowledgeEmbedding]] = relationship(
         "KnowledgeEmbedding", back_populates="knowledge_item", cascade="all, delete-orphan"
     )
+    source: Mapped[Optional[BrandKnowledgeSource]] = relationship("BrandKnowledgeSource")
 
 
 class KnowledgeEmbedding(Base, TimestampMixin):

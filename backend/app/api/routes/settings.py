@@ -177,6 +177,9 @@ class DerienStatusOut(BaseModel):
     website: str = DERIEN_WEBSITE
     instagram: str = DERIEN_INSTAGRAM
     knowledge_count: int = 0
+    approved_knowledge_count: int = 0
+    pending_knowledge_count: int = 0
+    knowledge_sources: list[dict] = []
     personality_name: str | None = None
     confirmation_needed: list[str] = []
     poc_simulated: bool = True
@@ -185,6 +188,8 @@ class DerienStatusOut(BaseModel):
 
 @router.get("/derien-poc", response_model=DerienStatusOut)
 async def derien_poc_status(db: DbSession, _: CurrentAdmin) -> DerienStatusOut:
+    from app.db.models import BrandKnowledgeSource, KnowledgeApproval
+
     brand = await get_derien_brand(db)
     if brand is None:
         return DerienStatusOut(
@@ -195,6 +200,29 @@ async def derien_poc_status(db: DbSession, _: CurrentAdmin) -> DerienStatusOut:
     k_count = await db.scalar(
         select(func.count()).select_from(KnowledgeItem).where(KnowledgeItem.brand_id == brand.id)
     )
+    approved_count = await db.scalar(
+        select(func.count())
+        .select_from(KnowledgeItem)
+        .where(
+            KnowledgeItem.brand_id == brand.id,
+            KnowledgeItem.approval_status == KnowledgeApproval.approved,
+        )
+    )
+    pending_count = await db.scalar(
+        select(func.count())
+        .select_from(KnowledgeItem)
+        .where(
+            KnowledgeItem.brand_id == brand.id,
+            KnowledgeItem.approval_status.in_(
+                [KnowledgeApproval.unapproved, KnowledgeApproval.proposed]
+            ),
+        )
+    )
+    sources = (
+        await db.execute(
+            select(BrandKnowledgeSource).where(BrandKnowledgeSource.brand_id == brand.id)
+        )
+    ).scalars().all()
     personality = (
         await db.execute(select(AIPersonality).where(AIPersonality.brand_id == brand.id))
     ).scalar_one_or_none()
@@ -205,12 +233,26 @@ async def derien_poc_status(db: DbSession, _: CurrentAdmin) -> DerienStatusOut:
         name=brand.name,
         slug=brand.slug,
         knowledge_count=int(k_count or 0),
+        approved_knowledge_count=int(approved_count or 0),
+        pending_knowledge_count=int(pending_count or 0),
+        knowledge_sources=[
+            {
+                "id": str(s.id),
+                "kind": s.kind.value,
+                "status": s.status.value,
+                "url": s.url,
+                "label": s.label,
+                "last_refreshed_at": s.last_refreshed_at.isoformat() if s.last_refreshed_at else None,
+            }
+            for s in sources
+        ],
         personality_name=personality.display_name if personality else None,
         confirmation_needed=list(settings.get("confirmation_needed") or []),
         poc_simulated=bool(settings.get("poc_simulated", True)),
         note=(
             "De Rien is a real client POC brand (is_demo=false) with simulated social accounts "
-            "until Meta is connected. Personality and knowledge are editable in the brand screens."
+            "until Meta is connected. Website knowledge is extracted dynamically into the "
+            "Knowledge Centre and must be approved before Groq uses it. Instagram source awaits Meta."
         ),
     )
 

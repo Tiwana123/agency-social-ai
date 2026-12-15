@@ -45,3 +45,55 @@ async def init_db() -> None:
         await conn.exec_driver_sql(
             "ALTER TABLE ai_personalities ALTER COLUMN emoji_policy TYPE VARCHAR(255)"
         )
+        # Knowledge sources (create_all adds new table; ensure FK column on existing DBs)
+        await conn.exec_driver_sql(
+            """
+            DO $$ BEGIN
+              CREATE TYPE knowledge_source_kind AS ENUM ('website', 'instagram', 'other');
+            EXCEPTION WHEN duplicate_object THEN NULL;
+            END $$
+            """
+        )
+        await conn.exec_driver_sql(
+            """
+            DO $$ BEGIN
+              CREATE TYPE knowledge_source_status AS ENUM ('active', 'awaiting_meta', 'disabled');
+            EXCEPTION WHEN duplicate_object THEN NULL;
+            END $$
+            """
+        )
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS brand_knowledge_sources (
+              id UUID PRIMARY KEY,
+              brand_id UUID NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+              kind knowledge_source_kind NOT NULL DEFAULT 'website',
+              label VARCHAR(200) NOT NULL DEFAULT '',
+              url VARCHAR(1000) NOT NULL,
+              status knowledge_source_status NOT NULL DEFAULT 'active',
+              refresh_daily BOOLEAN NOT NULL DEFAULT TRUE,
+              last_refreshed_at TIMESTAMPTZ NULL,
+              last_error TEXT NULL,
+              meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              CONSTRAINT uq_brand_knowledge_source_url UNIQUE (brand_id, url)
+            )
+            """
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_knowledge_sources_brand ON brand_knowledge_sources (brand_id)"
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_brand_knowledge_sources_brand_id ON brand_knowledge_sources (brand_id)"
+        )
+        await conn.exec_driver_sql(
+            """
+            ALTER TABLE knowledge_items
+              ADD COLUMN IF NOT EXISTS source_id UUID NULL
+              REFERENCES brand_knowledge_sources(id) ON DELETE SET NULL
+            """
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_knowledge_items_source_id ON knowledge_items (source_id)"
+        )
