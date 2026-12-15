@@ -248,8 +248,19 @@ async def test_derien_live_groq_scenarios(auth_client: AsyncClient, db_session: 
         )
 
     assert outcomes
+    assert all(o.get("provider") == "groq" for o in outcomes)
+    # At least one grounded reply OR a deliberate escalate class (including order lookup)
     assert any(o["status"] == "replied" for o in outcomes) or any(
         o.get("classification")
-        in {"uncertain", "complaint", "sensitive_health", "pricing", "faq", "product"}
+        in {
+            "uncertain",
+            "complaint",
+            "sensitive_health",
+            "pricing",
+            "faq",
+            "product",
+            "order_status",
+            "spam_abuse",
+        }
         for o in outcomes
     )

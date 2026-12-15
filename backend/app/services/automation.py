@@ -51,9 +51,9 @@ def _delivery_label(send_result: dict) -> str:
     return f"Delivery status: {status or 'unknown'}"
 
 
-def _select_knowledge_snippets(
+def _rank_knowledge(
     knowledge_items: list[KnowledgeItem], inbound: list[str], *, limit: int = 14
-) -> list[str]:
+) -> list[KnowledgeItem]:
     """Brand-scoped retrieval: rank approved knowledge by overlap with recent customer text."""
     import re
 
@@ -72,11 +72,41 @@ def _select_knowledge_snippets(
             boost += 0.2
         scored.append((overlap + boost, item))
     scored.sort(key=lambda x: x[0], reverse=True)
-    # Ensure at least some policy/safety context when relevant, else top products
     selected = [it for score, it in scored[:limit] if score > 0 or it.conflict_flag]
     if not selected:
         selected = [it for _, it in scored[: min(8, limit)]]
-    return [f"{k.title}: {k.content[:1500]}" for k in selected[:limit]]
+    return selected[:limit]
+
+
+def _select_knowledge_snippets(
+    knowledge_items: list[KnowledgeItem], inbound: list[str], *, limit: int = 14
+) -> list[str]:
+    selected = _rank_knowledge(knowledge_items, inbound, limit=limit)
+    return [f"{k.title}: {k.content[:1500]}" for k in selected]
+
+
+def _knowledge_used_payload(selected: list[KnowledgeItem]) -> list[dict]:
+    return [
+        {
+            "id": str(k.id),
+            "title": k.title,
+            "knowledge_type": k.knowledge_type.value,
+            "excerpt": k.content[:400],
+            "source_url": k.source_url,
+            "conflict_flag": k.conflict_flag,
+        }
+        for k in selected
+    ]
+
+
+def _intent_for_channel(channel: MessageChannel, *, escalated: bool) -> str:
+    if escalated:
+        return "escalate_holding"
+    if channel in (MessageChannel.ig_dm, MessageChannel.fb_messenger):
+        return "private_dm"
+    if channel in (MessageChannel.ig_comment, MessageChannel.fb_comment):
+        return "public_comment"
+    return "none"
 
 
 async def process_conversation(
@@ -169,7 +199,10 @@ async def process_conversation(
 
     system_prompt = _build_system_prompt(brand, personality)
     inbound = [m.body for m in conv.messages if m.direction == MessageDirection.inbound][-8:]
-    snippets = _select_knowledge_snippets(knowledge_items, inbound)
+    selected_knowledge = _rank_knowledge(knowledge_items, inbound)
+    snippets = [f"{k.title}: {k.content[:1500]}" for k in selected_knowledge]
+    knowledge_used = _knowledge_used_payload(selected_knowledge)
+    simulated = bool(brand and ((brand.settings or {}).get("poc_simulated") or brand.is_demo))
 
     # Specific order-ID questions cannot be looked up yet — prefer human handling
     import re as _re
@@ -194,6 +227,8 @@ async def process_conversation(
         "confidence": result_ai.confidence,
         "reason": result_ai.reason,
         "should_escalate": result_ai.should_escalate,
+        "knowledge_used": knowledge_used,
+        "simulated": simulated,
     }
 
     force_escalate_classes = {
@@ -243,6 +278,7 @@ async def process_conversation(
                 "send": send_result,
                 "holding": True,
                 "delivery_label": delivery,
+                "delivery_intent": _intent_for_channel(conv.channel, escalated=True),
             },
         )
         db.add(hold_msg)
@@ -277,12 +313,32 @@ async def process_conversation(
                 "classification": result_ai.classification,
             },
         )
+        outcome_kind = (
+            "rate_limited"
+            if result_ai.classification == "rate_limited"
+            else "escalated"
+        )
         return {
             "status": "escalated",
+            "outcome_kind": outcome_kind,
             "reason": esc.reason,
             "provider": result_ai.provider,
+            "model": result_ai.model,
             "classification": result_ai.classification,
+            "confidence": result_ai.confidence,
             "delivery_label": delivery,
+            "delivery_status": send_result.get("status"),
+            "delivery_intent": _intent_for_channel(conv.channel, escalated=True),
+            "holding_message": holding,
+            "reply": None,
+            "knowledge_used": knowledge_used,
+            "simulated": simulated,
+            "meta_called": False if simulated else send_result.get("status") not in {
+                "poc_local",
+                "demo_local",
+                "queued_local",
+            },
+            "channel": conv.channel.value,
         }
 
     send_result = await send_outbound_message(db, conv, result_ai.reply)
@@ -301,6 +357,7 @@ async def process_conversation(
             **ai_meta,
             "send": send_result,
             "delivery_label": delivery,
+            "delivery_intent": _intent_for_channel(conv.channel, escalated=False),
         },
     )
     db.add(out)
@@ -324,13 +381,22 @@ async def process_conversation(
     )
     return {
         "status": "replied",
+        "outcome_kind": "ai_reply",
         "confidence": result_ai.confidence,
         "provider": result_ai.provider,
         "model": result_ai.model,
         "classification": result_ai.classification,
+        "reason": result_ai.reason,
         "delivery_label": delivery,
         "delivery_status": send_result.get("status"),
+        "delivery_intent": _intent_for_channel(conv.channel, escalated=False),
+        "reply": result_ai.reply,
+        "knowledge_used": knowledge_used,
         "threshold": settings.ai_confidence_threshold,
+        "simulated": simulated,
+        "meta_called": False if simulated else send_result.get("status")
+        not in {"poc_local", "demo_local", "queued_local"},
+        "channel": conv.channel.value,
     }
 
 

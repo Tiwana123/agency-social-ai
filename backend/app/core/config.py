@@ -40,9 +40,11 @@ class Settings(BaseSettings):
     ai_base_url: str = ""
     ai_confidence_threshold: float = 0.65
     ai_grouping_window_seconds: int = 45
-    # Free-tier protection (local caps — never auto-upgrade or bill)
+    # Free-tier protection (local caps — never auto-upgrade or bill).
+    # Groq Free Plan for openai/gpt-oss-20b is ~10 RPM / 100 RPD / 8K TPM —
+    # keep the local RPM cap under the provider RPM so we fail closed before 429 storms.
     ai_timeout_seconds: float = 45.0
-    ai_max_requests_per_minute: int = 25
+    ai_max_requests_per_minute: int = 8
     # When true (default in non-production), seed fictional demo brands on boot if none exist
     seed_demo_data: bool = True
     # Seed De Rien Skincare as the primary real-brand POC (Meta still simulated until connected)

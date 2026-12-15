@@ -10,7 +10,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.services.ai.prompts import build_moderation_user_content, build_reply_user_content
-from app.services.ai.usage import usage_tracker
+from app.services.ai.usage import parse_groq_rate_limit, usage_tracker
 
 logger = logging.getLogger(__name__)
 
@@ -308,13 +308,24 @@ class OpenAICompatibleAdapter:
                     data = {"raw_text": resp.text[:1000]}
 
                 if resp.status_code == 429:
-                    retry_after = float(resp.headers.get("retry-after") or 60)
-                    usage_tracker.record_rate_limit(retry_after)
-                    logger.warning("AI provider rate limited (429)")
+                    retry_after, kind, detail = parse_groq_rate_limit(
+                        resp.status_code, resp.headers, data if isinstance(data, dict) else None
+                    )
+                    usage_tracker.record_rate_limit(
+                        retry_after,
+                        kind=kind,
+                        detail=detail,
+                        headers=dict(resp.headers),
+                    )
+                    logger.warning("AI provider rate limited (429) kind=%s retry=%s", kind, retry_after)
                     return None, {
                         "classification": "rate_limited",
-                        "reason": "AI provider rate limit (free tier). Message kept for human handling.",
-                        "raw": data if isinstance(data, dict) else {},
+                        "reason": detail,
+                        "raw": {
+                            **(data if isinstance(data, dict) else {}),
+                            "rate_limit_kind": kind,
+                            "retry_after_seconds": retry_after,
+                        },
                     }
 
                 if resp.status_code >= 400:
@@ -326,7 +337,7 @@ class OpenAICompatibleAdapter:
                         "raw": data if isinstance(data, dict) else {},
                     }
 
-                usage_tracker.record_success()
+                usage_tracker.record_success(dict(resp.headers))
                 return data if isinstance(data, dict) else {"raw": data}, None
         except httpx.TimeoutException:
             usage_tracker.record_error("timeout")
