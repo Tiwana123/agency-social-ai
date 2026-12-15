@@ -405,13 +405,14 @@ export function SimulationLabPage() {
   const retryConvId = lastTurn?.processed_conversation_id || lastTurn?.conversation_id;
   const canRetry = Boolean(retryConvId);
 
-  const suiteAiReplies = suite?.results.filter((r) => outcomeKind(r.result) === "ai_reply").length || 0;
+  const suiteAiReplies =
+    suite?.results.filter((r) => outcomeKind(r.result) === "ai_reply").length ?? 0;
   const suiteRateLimited =
     suite?.rate_limited_count ??
-    suite?.results.filter((r) => r.rate_limited || outcomeKind(r.result) === "rate_limited").length ||
-    0;
+    (suite?.results.filter((r) => r.rate_limited || outcomeKind(r.result) === "rate_limited").length ??
+      0);
   const suiteEscalated =
-    suite?.results.filter((r) => outcomeKind(r.result) === "escalated").length || 0;
+    suite?.results.filter((r) => outcomeKind(r.result) === "escalated").length ?? 0;
 
   return (
     <div>
