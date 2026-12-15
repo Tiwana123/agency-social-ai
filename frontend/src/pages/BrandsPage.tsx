@@ -108,11 +108,19 @@ export function BrandsPage() {
                 <tr key={b.id}>
                   <td>
                     <Link to={`/brands/${b.id}`}>{b.name}</Link>
+                    {b.is_demo ? (
+                      <>
+                        {" "}
+                        <span className="badge draft">DEMO</span>
+                      </>
+                    ) : null}
                   </td>
                   <td>
                     <span className={`badge ${b.status}`}>{b.status}</span>
                   </td>
-                  <td>{b.setup_complete ? "Complete" : "Incomplete"}</td>
+                  <td>
+                    {b.is_demo ? "Demo sample" : b.setup_complete ? "Complete" : "Incomplete"}
+                  </td>
                   <td>{b.social_account_count}</td>
                   <td className="row-actions">
                     <Link className="btn secondary" to={`/brands/${b.id}/social-accounts`}>

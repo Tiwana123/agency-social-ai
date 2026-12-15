@@ -18,6 +18,7 @@ export interface Brand {
   timezone: string;
   settings: Record<string, unknown>;
   setup_complete: boolean;
+  is_demo: boolean;
   created_at: string;
   updated_at: string;
   social_account_count: number;

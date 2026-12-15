@@ -35,3 +35,10 @@ async def init_db() -> None:
         # Enable pgvector extension when available
         await conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
         await conn.run_sync(Base.metadata.create_all)
+        # Lightweight additive migration for existing DBs
+        await conn.exec_driver_sql(
+            "ALTER TABLE brands ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE"
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_brands_is_demo ON brands (is_demo)"
+        )

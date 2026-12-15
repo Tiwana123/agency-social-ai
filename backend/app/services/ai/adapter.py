@@ -137,7 +137,13 @@ class OpenAICompatibleAdapter:
             )
 
 
-def get_ai_adapter() -> OpenAICompatibleAdapter:
+def get_ai_adapter() -> OpenAICompatibleAdapter | Any:
+    """Return live provider adapter when keyed; otherwise demo heuristic (no API required)."""
+    from app.services.ai.demo_adapter import DemoAIAdapter
+
+    if settings.ai_provider == "demo" or not settings.ai_api_key:
+        return DemoAIAdapter()
+
     provider = settings.ai_provider
     base = settings.ai_base_url or PROVIDER_BASES.get(provider) or PROVIDER_BASES["groq"]
     if provider == "openai_compatible" and not settings.ai_base_url:

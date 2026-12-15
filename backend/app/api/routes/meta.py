@@ -76,7 +76,15 @@ async def list_accounts(brand_id: UUID, db: DbSession, _: CurrentAdmin) -> list[
 
 @router.post("/brands/{brand_id}/oauth/start")
 async def oauth_start(brand_id: UUID, db: DbSession, admin: CurrentAdmin) -> dict:
-    await get_brand_or_404(db, brand_id)
+    brand = await get_brand_or_404(db, brand_id)
+    if brand.is_demo:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "This is a fictional DEMO brand. Create a real brand (not demo) to connect Meta, "
+                "or remove demo data in Settings when you are ready for live clients."
+            ),
+        )
     return await meta_oauth.start_oauth(db, brand_id, admin.id)
 
 

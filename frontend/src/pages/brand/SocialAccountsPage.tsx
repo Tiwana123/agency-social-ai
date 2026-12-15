@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useOutletContext, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
-import type { SocialAccount } from "../../types";
+import type { Brand, SocialAccount } from "../../types";
 
 interface PendingPage {
   id: string;
@@ -11,6 +11,8 @@ interface PendingPage {
 
 export function SocialAccountsPage() {
   const { brandId } = useParams();
+  const ctx = useOutletContext<{ brand: Brand | null }>();
+  const isDemo = Boolean(ctx.brand?.is_demo);
   const [params] = useSearchParams();
   const pendingId = params.get("pending_id");
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
@@ -83,17 +85,29 @@ export function SocialAccountsPage() {
         <h2>Meta connection</h2>
         <p>
           One Meta developer app for the whole agency. Tokens are encrypted and stored on the backend
-          only.
+          only. Full click-by-click setup is in Settings → Meta setup.
         </p>
+        {isDemo ? (
+          <div className="error">
+            This is a fictional DEMO brand with simulated accounts. Create a real brand to run Meta
+            OAuth, or remove demos in Settings when connecting live clients.
+          </div>
+        ) : null}
         {metaStatus && !metaStatus.configured ? (
           <div className="error">
-            Meta App ID/Secret not configured. Set META_APP_ID and META_APP_SECRET, then set redirect URI to{" "}
-            <code>{metaStatus.redirect_uri}</code>.
+            Meta App ID/Secret not configured yet (expected). Set META_APP_ID and META_APP_SECRET when
+            ready, with redirect URI <code>{metaStatus.redirect_uri}</code>. Until then, use demo
+            brands to test the rest of the app.
           </div>
         ) : null}
         {error ? <div className="error">{error}</div> : null}
         {message ? <p style={{ color: "var(--accent)" }}>{message}</p> : null}
-        <button className="btn" type="button" onClick={() => void startOAuth()}>
+        <button
+          className="btn"
+          type="button"
+          disabled={isDemo}
+          onClick={() => void startOAuth()}
+        >
           Connect with Meta
         </button>
       </div>

@@ -31,12 +31,14 @@ class Settings(BaseSettings):
     session_ttl_hours: int = 168
     session_secure_cookie: bool = False
 
-    ai_provider: Literal["groq", "xai", "openai_compatible"] = "groq"
+    ai_provider: Literal["groq", "xai", "openai_compatible", "demo"] = "demo"
     ai_api_key: str = ""
     ai_model: str = "llama-3.3-70b-versatile"
     ai_base_url: str = ""
     ai_confidence_threshold: float = 0.65
     ai_grouping_window_seconds: int = 45
+    # When true (default in non-production), seed fictional demo brands on boot if none exist
+    seed_demo_data: bool = True
 
     meta_app_id: str = ""
     meta_app_secret: str = ""

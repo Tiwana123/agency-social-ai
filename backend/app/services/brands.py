@@ -56,6 +56,7 @@ def brand_to_out(brand: Brand) -> BrandOut:
         timezone=brand.timezone,
         settings=brand.settings or {},
         setup_complete=brand.setup_complete,
+        is_demo=bool(brand.is_demo),
         created_at=brand.created_at,
         updated_at=brand.updated_at,
         social_account_count=len(accounts),
@@ -78,6 +79,7 @@ async def create_brand(
         website_url=data.website_url,
         timezone=data.timezone or "UTC",
         setup_complete=False,
+        is_demo=False,  # API-created brands are always real client brands
     )
     db.add(brand)
     await db.flush()

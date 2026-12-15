@@ -341,6 +341,12 @@ p {
   border-color: rgba(126, 200, 227, 0.35);
 }
 
+.badge.demo {
+  color: var(--info);
+  border-color: rgba(126, 200, 227, 0.45);
+  letter-spacing: 0.04em;
+}
+
 .badge.danger {
   color: var(--danger);
   border-color: rgba(255, 123, 114, 0.4);

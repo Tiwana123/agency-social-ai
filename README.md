@@ -51,17 +51,18 @@ npm install
 npm run dev
 ```
 
-## First-run onboarding
+## First-run onboarding (no Meta / AI keys required)
 
-1. Sign in as admin.
-2. **Brands → Create brand** (draft/incomplete is fine).
-3. Open the brand → **Social Accounts → Connect with Meta** (requires Meta app credentials).
-4. Select Facebook Page (+ Instagram if available).
-5. Add **Knowledge Centre** items and **Approve** them.
-6. Tune **AI Personality** and **Automation**.
-7. Inbound DMs/comments appear in **Unified Inbox**; uncertain AI replies escalate.
+1. Sign in as admin (`ADMIN_EMAIL` / `ADMIN_PASSWORD`).
+2. On first boot (dev), three fictional **[DEMO]** brands are seeded automatically:
+   - Harbor Roast Coffee, Northline Fitness, Lumen Skin Co
+   - Each has knowledge, conversations, escalations, and simulated social accounts
+3. Explore **Overview**, **Unified Inbox**, **Escalations**, brand workspaces — fully testable offline.
+4. AI defaults to the **demo adapter** (`AI_PROVIDER=demo`) so replies work without `AI_API_KEY`.
+5. When ready for live Meta: follow **Settings → Meta setup** (click-by-click). Create a *real* brand (not demo) to Connect with Meta.
+6. **Settings → Demo data → Remove all demo brands** safely deletes only `is_demo` brands. Real clients are untouched.
 
-Empty brand list + add-brand flow works before any Meta connection.
+Empty brand list + add-brand still works if you remove demos or set `SEED_DEMO_DATA=false`.
 
 ## Configuration
 
@@ -74,7 +75,8 @@ See `.env.example` for all variables. Important ones:
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Bootstrap admin (created if none exists) |
 | `DATABASE_URL` | Async Postgres URL |
 | `REDIS_URL` | ARQ worker queue |
-| `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` | Groq by default |
+| `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` | Default `demo` (no key); set `groq` + key for live AI |
+| `SEED_DEMO_DATA` | Seed fictional `[DEMO]` brands on boot (dev) |
 | `META_APP_ID` / `META_APP_SECRET` | Meta developer app |
 | `META_REDIRECT_URI` | Must match Meta app settings |
 | `META_WEBHOOK_VERIFY_TOKEN` | Webhook verification |

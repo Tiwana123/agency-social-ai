@@ -5,11 +5,15 @@ interface AppConfig {
   app_name: string;
   app_env: string;
   meta_configured: boolean;
+  meta_redirect_uri: string;
   ai_provider: string;
   ai_model: string;
   ai_key_configured: boolean;
+  ai_using_demo_adapter: boolean;
   smtp_configured: boolean;
   escalation_notify_email: string;
+  seed_demo_data: boolean;
+  demo_brand_count: number;
 }
 
 interface GlobalSettings {
@@ -18,17 +22,41 @@ interface GlobalSettings {
   emergency_shutdown_reason: string | null;
 }
 
+interface MetaSetup {
+  configured: boolean;
+  app_id_set: boolean;
+  app_secret_set: boolean;
+  redirect_uri: string;
+  webhook_url: string;
+  webhook_verify_token_hint: string;
+  api_version: string;
+  scopes: string[];
+  steps: string[];
+}
+
+interface DemoStatus {
+  demo_brand_count: number;
+  brands: { id: string; name: string; slug: string }[];
+  seed_enabled: boolean;
+  note: string;
+}
+
 export function SettingsPage() {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [global, setGlobal] = useState<GlobalSettings | null>(null);
+  const [meta, setMeta] = useState<MetaSetup | null>(null);
+  const [demo, setDemo] = useState<DemoStatus | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [message, setMessage] = useState("");
   const [reason, setReason] = useState("Manual emergency stop");
+  const [busy, setBusy] = useState(false);
 
   async function load() {
     setConfig(await api<AppConfig>("/api/settings/app-config"));
     setGlobal(await api<GlobalSettings>("/api/settings/global"));
+    setMeta(await api<MetaSetup>("/api/settings/meta-setup"));
+    setDemo(await api<DemoStatus>("/api/settings/demo"));
   }
 
   useEffect(() => {
@@ -57,16 +85,65 @@ export function SettingsPage() {
     setGlobal(data);
   }
 
+  async function removeDemo() {
+    if (
+      !window.confirm(
+        "Remove ALL fictional demo brands and their conversations? Real client brands will not be touched."
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await api("/api/settings/demo", { method: "DELETE" });
+      await load();
+      setMessage("Demo brands removed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reseedDemo() {
+    if (
+      !window.confirm(
+        "Delete existing demo brands and recreate the 3 fictional demo brands? Real brands stay."
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await api("/api/settings/demo/reseed", { method: "POST" });
+      await load();
+      setMessage("Demo brands reseeded");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function seedDemo() {
+    setBusy(true);
+    try {
+      await api("/api/settings/demo/seed", { method: "POST" });
+      await load();
+      setMessage("Demo seed checked");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div>
       <div className="page-header">
         <div>
           <h1>Settings</h1>
           <p>
-            Agency admin settings. Emergency global shutdown lives here only — not on brand pages.
+            Agency admin settings. Demo data and Meta setup live here. Emergency shutdown is global only.
           </p>
         </div>
       </div>
+
+      {message ? <p style={{ color: "var(--accent)" }}>{message}</p> : null}
 
       <div className="panel">
         <h2>Connection status</h2>
@@ -79,13 +156,19 @@ export function SettingsPage() {
               </tr>
               <tr>
                 <td>Meta app</td>
-                <td>{config.meta_configured ? "Configured" : "Missing META_APP_ID / SECRET"}</td>
+                <td>
+                  {config.meta_configured
+                    ? "Configured"
+                    : "Not configured yet — see Meta setup below"}
+                </td>
               </tr>
               <tr>
                 <td>AI</td>
                 <td>
                   {config.ai_provider} / {config.ai_model} —{" "}
-                  {config.ai_key_configured ? "key set" : "AI_API_KEY missing"}
+                  {config.ai_using_demo_adapter
+                    ? "using demo adapter (no API key required)"
+                    : "live key configured"}
                 </td>
               </tr>
               <tr>
@@ -95,9 +178,108 @@ export function SettingsPage() {
                   {config.escalation_notify_email}
                 </td>
               </tr>
+              <tr>
+                <td>Demo brands</td>
+                <td>{config.demo_brand_count} fictional brand(s) loaded</td>
+              </tr>
             </tbody>
           </table>
         ) : null}
+      </div>
+
+      <div className="panel">
+        <h2>Meta setup (when you are ready)</h2>
+        <p>
+          Real Meta OAuth is built into the app. Leave it unconfigured until you finish Meta Developer
+          setup. The demo brands work without Meta credentials.
+        </p>
+        {meta ? (
+          <>
+            <table className="table">
+              <tbody>
+                <tr>
+                  <td>Status</td>
+                  <td>
+                    <span className={`badge ${meta.configured ? "active" : "draft"}`}>
+                      {meta.configured ? "Ready to connect" : "Waiting for credentials"}
+                    </span>
+                  </td>
+                </tr>
+                <tr>
+                  <td>App ID</td>
+                  <td>{meta.app_id_set ? "Set in .env" : "Missing META_APP_ID"}</td>
+                </tr>
+                <tr>
+                  <td>App Secret</td>
+                  <td>{meta.app_secret_set ? "Set in .env" : "Missing META_APP_SECRET"}</td>
+                </tr>
+                <tr>
+                  <td>OAuth redirect URI</td>
+                  <td>
+                    <code>{meta.redirect_uri}</code>
+                  </td>
+                </tr>
+                <tr>
+                  <td>Webhook URL</td>
+                  <td>
+                    <code>{meta.webhook_url}</code>
+                  </td>
+                </tr>
+                <tr>
+                  <td>Verify token</td>
+                  <td>
+                    <code>{meta.webhook_verify_token_hint}</code> (from META_WEBHOOK_VERIFY_TOKEN)
+                  </td>
+                </tr>
+                <tr>
+                  <td>API version</td>
+                  <td>{meta.api_version}</td>
+                </tr>
+              </tbody>
+            </table>
+            <h3 style={{ fontFamily: "var(--font-display)", marginTop: "1.25rem" }}>
+              Click-by-click checklist
+            </h3>
+            <ol style={{ color: "var(--text-muted)", paddingLeft: "1.25rem", lineHeight: 1.7 }}>
+              {meta.steps.map((step, i) => (
+                <li key={i}>{step}</li>
+              ))}
+            </ol>
+            <p style={{ fontSize: "0.9rem" }}>
+              Scopes requested: <code>{meta.scopes.join(", ")}</code>
+            </p>
+          </>
+        ) : null}
+      </div>
+
+      <div className="panel">
+        <h2>Demo data</h2>
+        <p>
+          {demo?.note ||
+            "Fictional brands labelled [DEMO]. Completely separate from real client brands (is_demo flag)."}
+        </p>
+        {demo && demo.brands.length > 0 ? (
+          <ul style={{ color: "var(--text-muted)" }}>
+            {demo.brands.map((b) => (
+              <li key={b.id}>
+                {b.name} <code>({b.slug})</code>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No demo brands currently loaded.</p>
+        )}
+        <div className="row-actions">
+          <button className="btn secondary" type="button" disabled={busy} onClick={() => void seedDemo()}>
+            Seed demo (if missing)
+          </button>
+          <button className="btn secondary" type="button" disabled={busy} onClick={() => void reseedDemo()}>
+            Reseed demo brands
+          </button>
+          <button className="btn danger" type="button" disabled={busy} onClick={() => void removeDemo()}>
+            Remove all demo brands
+          </button>
+        </div>
       </div>
 
       <div className="panel">
@@ -127,7 +309,6 @@ export function SettingsPage() {
 
       <div className="panel">
         <h2>Change password</h2>
-        {message ? <p style={{ color: "var(--accent)" }}>{message}</p> : null}
         <form onSubmit={(e) => void changePassword(e)}>
           <div className="field">
             <label htmlFor="current">Current password</label>

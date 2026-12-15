@@ -151,6 +151,8 @@ class Brand(Base, TimestampMixin):
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
     settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     setup_complete: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Demo brands are fictional sample data — never mixed with real client brands.
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
     social_accounts: Mapped[list[SocialAccount]] = relationship(
         "SocialAccount", back_populates="brand", cascade="all, delete-orphan"

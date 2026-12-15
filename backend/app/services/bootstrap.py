@@ -5,9 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.security import hash_password
-from app.db.models import Admin, GlobalSettings
+from app.db.models import ActivityCategory, Admin, GlobalSettings
 from app.services.activity import log_activity
-from app.db.models import ActivityCategory
+from app.services.demo_seed import ensure_demo_data
 
 
 async def ensure_bootstrap(db: AsyncSession) -> None:
@@ -40,3 +40,7 @@ async def ensure_bootstrap(db: AsyncSession) -> None:
             )
         )
         await db.flush()
+
+    # Fictional demo brands for testing without Meta/AI credentials
+    if settings.seed_demo_data and not settings.is_production:
+        await ensure_demo_data(db)

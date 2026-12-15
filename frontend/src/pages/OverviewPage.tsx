@@ -78,6 +78,12 @@ export function OverviewPage() {
                 <tr key={b.id}>
                   <td>
                     <Link to={`/brands/${b.id}`}>{b.name}</Link>
+                    {b.is_demo ? (
+                      <>
+                        {" "}
+                        <span className="badge draft">DEMO</span>
+                      </>
+                    ) : null}
                   </td>
                   <td>
                     <span className={`badge ${b.status}`}>{b.status}</span>

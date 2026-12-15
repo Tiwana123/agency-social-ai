@@ -1,14 +1,22 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import select
 
 from app.api.deps import CurrentAdmin, DbSession
 from app.core.config import get_settings
 from app.core.security import hash_password, verify_password
 from app.db.models import ActivityCategory, Admin
 from app.schemas.auth import AdminOut
+from app.schemas.common import MessageResponse
 from app.services.activity import log_activity
-from fastapi import HTTPException, status
-from sqlalchemy import select
+from app.services.demo_seed import (
+    demo_brand_count,
+    ensure_demo_data,
+    list_demo_brands,
+    remove_all_demo_data,
+    reseed_demo_data,
+)
+from app.services import meta_oauth
 
 router = APIRouter(prefix="/settings")
 settings = get_settings()
@@ -24,25 +32,130 @@ class AppConfigOut(BaseModel):
     app_env: str
     frontend_url: str
     meta_configured: bool
+    meta_redirect_uri: str
+    meta_webhook_verify_token_set: bool
     ai_provider: str
     ai_model: str
     ai_key_configured: bool
+    ai_using_demo_adapter: bool
     smtp_configured: bool
     escalation_notify_email: EmailStr | str
+    seed_demo_data: bool
+    demo_brand_count: int = 0
+
+
+class MetaSetupOut(BaseModel):
+    configured: bool
+    app_id_set: bool
+    app_secret_set: bool
+    redirect_uri: str
+    webhook_url: str
+    webhook_verify_token_hint: str
+    api_version: str
+    scopes: list[str]
+    steps: list[str]
+
+
+class DemoStatusOut(BaseModel):
+    demo_brand_count: int
+    brands: list[dict]
+    seed_enabled: bool
+    note: str
 
 
 @router.get("/app-config", response_model=AppConfigOut)
-async def app_config(_: CurrentAdmin) -> AppConfigOut:
+async def app_config(db: DbSession, _: CurrentAdmin) -> AppConfigOut:
+    count = await demo_brand_count(db)
+    using_demo = settings.ai_provider == "demo" or not settings.ai_api_key
     return AppConfigOut(
         app_name=settings.app_name,
         app_env=settings.app_env,
         frontend_url=settings.frontend_url,
-        meta_configured=bool(settings.meta_app_id and settings.meta_app_secret),
+        meta_configured=meta_oauth.oauth_configured(),
+        meta_redirect_uri=settings.meta_redirect_uri,
+        meta_webhook_verify_token_set=bool(settings.meta_webhook_verify_token),
         ai_provider=settings.ai_provider,
         ai_model=settings.ai_model,
         ai_key_configured=bool(settings.ai_api_key),
+        ai_using_demo_adapter=using_demo,
         smtp_configured=bool(settings.smtp_host),
         escalation_notify_email=settings.escalation_notify_email,
+        seed_demo_data=settings.seed_demo_data,
+        demo_brand_count=count,
+    )
+
+
+@router.get("/meta-setup", response_model=MetaSetupOut)
+async def meta_setup(_: CurrentAdmin) -> MetaSetupOut:
+    webhook_url = f"{settings.app_base_url.rstrip('/')}/api/meta/webhook"
+    steps = [
+        "Go to https://developers.facebook.com/apps and sign in.",
+        "Click Create App → choose Business (or Other → Business) → name it (e.g. Agency Social AI).",
+        "In App settings → Basic, copy App ID and App Secret.",
+        f"Put them in your server .env as META_APP_ID and META_APP_SECRET. Restart API + worker.",
+        f"Under Facebook Login → Settings, add Valid OAuth Redirect URI exactly: {settings.meta_redirect_uri}",
+        f"Under Webhooks, set Callback URL to: {webhook_url}",
+        "Set Verify Token to the same value as META_WEBHOOK_VERIFY_TOKEN in .env.",
+        "Subscribe the Page to messages / messaging / feed (comments) fields as needed.",
+        "In Development mode, add testers / test Pages. App Review is required before live non-test users.",
+        "In the app: Brands → open a real (non-demo) brand → Social Accounts → Connect with Meta → select Page + Instagram.",
+        "When ready for real clients, remove demo brands in Settings → Demo data (safe; does not delete real brands).",
+    ]
+    token = settings.meta_webhook_verify_token or ""
+    hint = (token[:4] + "…" + token[-4:]) if len(token) > 8 else "(set META_WEBHOOK_VERIFY_TOKEN)"
+    return MetaSetupOut(
+        configured=meta_oauth.oauth_configured(),
+        app_id_set=bool(settings.meta_app_id),
+        app_secret_set=bool(settings.meta_app_secret),
+        redirect_uri=settings.meta_redirect_uri,
+        webhook_url=webhook_url,
+        webhook_verify_token_hint=hint,
+        api_version=settings.meta_api_version,
+        scopes=settings.meta_scopes_list,
+        steps=steps,
+    )
+
+
+@router.get("/demo", response_model=DemoStatusOut)
+async def demo_status(db: DbSession, _: CurrentAdmin) -> DemoStatusOut:
+    brands = await list_demo_brands(db)
+    return DemoStatusOut(
+        demo_brand_count=len(brands),
+        brands=[{"id": str(b.id), "name": b.name, "slug": b.slug} for b in brands],
+        seed_enabled=settings.seed_demo_data and not settings.is_production,
+        note=(
+            "Demo brands are fictional and tagged is_demo=true. "
+            "Removing them never deletes real client brands."
+        ),
+    )
+
+
+@router.post("/demo/seed")
+async def seed_demo(db: DbSession, admin: CurrentAdmin) -> dict:
+    result = await ensure_demo_data(db)
+    await log_activity(
+        db,
+        action="demo_seed_requested",
+        message="Admin requested demo seed",
+        category=ActivityCategory.settings,
+        admin_id=admin.id,
+    )
+    return result
+
+
+@router.post("/demo/reseed")
+async def reseed_demo(db: DbSession, admin: CurrentAdmin) -> dict:
+    """Remove all demo brands then recreate the fictional set."""
+    return await reseed_demo_data(db, admin.id)
+
+
+@router.delete("/demo", response_model=MessageResponse)
+async def delete_demo(db: DbSession, admin: CurrentAdmin) -> MessageResponse:
+    """Safe removal: deletes only is_demo brands and cascaded demo data."""
+    result = await remove_all_demo_data(db, admin.id)
+    return MessageResponse(
+        message=f"Removed {result['removed']} demo brand(s). Real brands untouched.",
+        detail=result,
     )
 
 

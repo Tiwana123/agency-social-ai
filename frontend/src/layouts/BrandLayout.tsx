@@ -36,7 +36,10 @@ export function BrandLayout() {
             {brand ? (
               <>
                 <span className={`badge ${brand.status}`}>{brand.status}</span>{" "}
-                Workspace for this brand only — knowledge and memory stay isolated.
+                {brand.is_demo ? <span className="badge draft">DEMO</span> : null}{" "}
+                {brand.is_demo
+                  ? "Fictional sample brand — safe to explore. Remove all demos in Settings when ready for real clients."
+                  : "Workspace for this brand only — knowledge and memory stay isolated."}
               </>
             ) : (
               "Loading brand workspace…"
