@@ -1,0 +1,47 @@
+# $0 single-VM demo stack (Oracle Always Free, etc.)
+# - No Redis (automation enqueue no-ops without it; demo still works)
+# - Postgres + web (FastAPI serves built React UI)
+# Usage: docker compose -f docker-compose.free.yml --env-file .env up -d --build
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: agency
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agency}
+      POSTGRES_DB: agency_social
+    volumes:
+      - pgdata_free:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agency -d agency_social"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://agency:${POSTGRES_PASSWORD:-agency}@db:5432/agency_social
+      DATABASE_URL_SYNC: postgresql://agency:${POSTGRES_PASSWORD:-agency}@db:5432/agency_social
+      REDIS_URL: ""
+      FRONTEND_DIST: /app/frontend_dist
+      UPLOAD_DIR: /app/uploads
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      AI_PROVIDER: ${AI_PROVIDER:-demo}
+      SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-true}
+    ports:
+      - "8000:8000"
+    volumes:
+      - uploads_free:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata_free:
+  uploads_free:

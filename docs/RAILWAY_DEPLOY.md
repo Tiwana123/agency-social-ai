@@ -1,5 +1,8 @@
 # Deploy A-clan Social AI on Railway (demo)
 
+> **$0 budget?** Do **not** use this guide. Railway requires a paid Hobby plan (~$5/mo).  
+> Use **[FREE_HOSTING.md](./FREE_HOSTING.md)** (Oracle Cloud Always Free) instead.
+
 ## Expected cost (read before you create anything)
 
 | Item | Typical cost |

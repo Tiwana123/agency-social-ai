@@ -13,9 +13,12 @@ Manages multiple client brands from one dashboard. Agency team only (no client l
 - **AI:** Provider adapter (default Groq free tier; switchable to xAI/Grok or any OpenAI-compatible API)
 - **Meta:** One Facebook/Meta developer app for the agency
 
-## Hosted demo (Railway)
+## Hosted demo
 
-See **[docs/RAILWAY_DEPLOY.md](docs/RAILWAY_DEPLOY.md)** for cost estimate (~$5/mo Hobby) and click-by-click deploy. The production Docker image serves API + built UI together.
+- **$0 budget (recommended):** **[docs/FREE_HOSTING.md](docs/FREE_HOSTING.md)** — Oracle Cloud Always Free VM + Docker + Postgres + Caddy HTTPS. No paid plan; read charge-avoidance checklist first.
+- **Paid option (~$5/mo):** **[docs/RAILWAY_DEPLOY.md](docs/RAILWAY_DEPLOY.md)** — only if you explicitly approve spend.
+
+Production Docker image serves API + built UI together (`Dockerfile`, `docker-compose.free.yml`).
 
 ## Quick start (Docker)
 
