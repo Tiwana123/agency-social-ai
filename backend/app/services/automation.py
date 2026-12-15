@@ -22,6 +22,7 @@ from app.db.models import (
     GlobalSettings,
     KnowledgeApproval,
     KnowledgeItem,
+    KnowledgeType,
     Message,
     MessageChannel,
     MessageDirection,
@@ -39,6 +40,8 @@ def _delivery_label(send_result: dict) -> str:
     status = str(send_result.get("status") or "")
     if status == "demo_local":
         return "AI reply stored locally (demo brand — Meta not called)"
+    if status == "poc_local":
+        return "AI reply stored locally (POC — Meta not connected)"
     if status in {"queued_local", "unsupported_channel"}:
         return f"AI reply stored locally — not sent to Meta ({send_result.get('reason') or status})"
     if status in {"sent", "sent_public_reply", "sent_private_reply"}:
@@ -46,6 +49,34 @@ def _delivery_label(send_result: dict) -> str:
     if status == "error":
         return f"Meta send error — reply kept in inbox ({send_result.get('error')})"
     return f"Delivery status: {status or 'unknown'}"
+
+
+def _select_knowledge_snippets(
+    knowledge_items: list[KnowledgeItem], inbound: list[str], *, limit: int = 14
+) -> list[str]:
+    """Brand-scoped retrieval: rank approved knowledge by overlap with recent customer text."""
+    import re
+
+    query = " ".join(inbound[-6:]).lower()
+    q_words = set(re.findall(r"[a-z0-9%]{3,}", query))
+    scored: list[tuple[float, KnowledgeItem]] = []
+    for item in knowledge_items:
+        blob = f"{item.title} {item.content}".lower()
+        words = set(re.findall(r"[a-z0-9%]{3,}", blob))
+        overlap = len(q_words & words) / max(len(q_words), 1)
+        # Always keep conflict/policy safety docs discoverable
+        boost = 0.15 if item.conflict_flag else 0.0
+        if item.knowledge_type in {KnowledgeType.policy} and any(
+            w in query for w in ("return", "refund", "ship", "deliver", "order", "track")
+        ):
+            boost += 0.2
+        scored.append((overlap + boost, item))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    # Ensure at least some policy/safety context when relevant, else top products
+    selected = [it for score, it in scored[:limit] if score > 0 or it.conflict_flag]
+    if not selected:
+        selected = [it for _, it in scored[: min(8, limit)]]
+    return [f"{k.title}: {k.content[:1500]}" for k in selected[:limit]]
 
 
 async def process_conversation(
@@ -122,7 +153,6 @@ async def process_conversation(
         )
     )
     knowledge_items = list(knowledge_q.scalars().all())
-    snippets = [f"{k.title}: {k.content[:1500]}" for k in knowledge_items[:12]]
 
     personality_q = await db.execute(
         select(AIPersonality).where(AIPersonality.brand_id == conv.brand_id)
@@ -139,6 +169,14 @@ async def process_conversation(
 
     system_prompt = _build_system_prompt(brand, personality)
     inbound = [m.body for m in conv.messages if m.direction == MessageDirection.inbound][-8:]
+    snippets = _select_knowledge_snippets(knowledge_items, inbound)
+
+    # Specific order-ID questions cannot be looked up yet — prefer human handling
+    import re as _re
+
+    order_id_question = any(
+        _re.search(r"\border\b.*(#|[a-z]{0,4}-?\d{3,})", m, flags=_re.I) for m in inbound[-3:]
+    )
 
     adapter = get_ai_adapter()
     result_ai = await adapter.generate_reply(
@@ -158,7 +196,35 @@ async def process_conversation(
         "should_escalate": result_ai.should_escalate,
     }
 
-    if result_ai.should_escalate or not result_ai.reply:
+    force_escalate_classes = {
+        "complaint",
+        "sensitive_health",
+        "spam_abuse",
+        "rate_limited",
+        "provider_error",
+        "timeout",
+        "error",
+    }
+    must_escalate = (
+        result_ai.should_escalate
+        or not result_ai.reply
+        or result_ai.classification in force_escalate_classes
+        or order_id_question
+    )
+    if must_escalate:
+        if order_id_question and not result_ai.should_escalate:
+            result_ai.should_escalate = True
+            result_ai.reply = None
+            result_ai.classification = result_ai.classification or "order_status"
+            result_ai.reason = (
+                result_ai.reason
+                or "Specific order lookup is not available in POC — escalate to human"
+            )
+        if result_ai.classification in force_escalate_classes and not result_ai.should_escalate:
+            result_ai.should_escalate = True
+            result_ai.reply = None
+            if not result_ai.reason:
+                result_ai.reason = f"Forced escalation for classification={result_ai.classification}"
         holding = auto.holding_message
         send_result = await send_outbound_message(db, conv, holding)
         delivery = _delivery_label(send_result)
@@ -275,11 +341,17 @@ def _latest_inbound(conv: Conversation) -> Message | None:
 
 def _build_system_prompt(brand: Brand | None, personality: AIPersonality | None) -> str:
     name = brand.name if brand else "Brand"
-    demo_note = (
-        " This is a DEMO brand — never claim messages were sent on Meta/Facebook/Instagram."
-        if brand and brand.is_demo
-        else ""
-    )
+    settings = (brand.settings or {}) if brand else {}
+    demo_note = ""
+    if brand and brand.is_demo:
+        demo_note = (
+            " This is a DEMO brand — never claim messages were sent on Meta/Facebook/Instagram."
+        )
+    elif settings.get("poc_simulated"):
+        demo_note = (
+            " This is a POC brand with simulated social delivery — Meta is not connected. "
+            "Never claim messages were sent on Meta/Facebook/Instagram."
+        )
     if personality is None:
         return (
             f"You represent {name} only. Be helpful and accurate. Never invent facts."

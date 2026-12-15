@@ -14,9 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.services.ai.adapter import get_ai_adapter
-from app.services.automation import process_conversation
-from app.services.demo_seed import ensure_demo_data, reseed_demo_data
-from app.db.models import Admin, Brand, Conversation
+from app.services.ai.usage import usage_tracker
+from app.services.demo_seed import reseed_demo_data
+from app.db.models import Admin
 from sqlalchemy import select
 
 GROQ_KEY = os.environ.get("AI_API_KEY") or os.environ.get("GROQ_API_KEY") or ""
@@ -32,9 +32,11 @@ def _force_groq_env(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "groq")
     monkeypatch.setenv("AI_API_KEY", GROQ_KEY)
     monkeypatch.setenv("AI_MODEL", os.environ.get("AI_MODEL", "openai/gpt-oss-20b"))
-    monkeypatch.setenv("AI_MAX_REQUESTS_PER_MINUTE", "20")
+    monkeypatch.setenv("AI_MAX_REQUESTS_PER_MINUTE", "30")
     get_settings.cache_clear()
+    usage_tracker.reset()
     yield
+    usage_tracker.reset()
     get_settings.cache_clear()
 
 

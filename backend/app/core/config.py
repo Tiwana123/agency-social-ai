@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     ai_max_requests_per_minute: int = 25
     # When true (default in non-production), seed fictional demo brands on boot if none exist
     seed_demo_data: bool = True
+    # Seed De Rien Skincare as the primary real-brand POC (Meta still simulated until connected)
+    seed_derien_poc: bool = True
 
     meta_app_id: str = ""
     meta_app_secret: str = ""

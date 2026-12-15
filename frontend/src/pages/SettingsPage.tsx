@@ -45,11 +45,26 @@ interface DemoStatus {
   note: string;
 }
 
+interface DerienStatus {
+  present: boolean;
+  brand_id: string | null;
+  name: string | null;
+  slug: string;
+  website: string;
+  instagram: string;
+  knowledge_count: number;
+  personality_name: string | null;
+  confirmation_needed: string[];
+  poc_simulated: boolean;
+  note: string;
+}
+
 export function SettingsPage() {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [global, setGlobal] = useState<GlobalSettings | null>(null);
   const [meta, setMeta] = useState<MetaSetup | null>(null);
   const [demo, setDemo] = useState<DemoStatus | null>(null);
+  const [derien, setDerien] = useState<DerienStatus | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -61,6 +76,7 @@ export function SettingsPage() {
     setGlobal(await api<GlobalSettings>("/api/settings/global"));
     setMeta(await api<MetaSetup>("/api/settings/meta-setup"));
     setDemo(await api<DemoStatus>("/api/settings/demo"));
+    setDerien(await api<DerienStatus>("/api/settings/derien-poc"));
   }
 
   useEffect(() => {
@@ -131,6 +147,35 @@ export function SettingsPage() {
       await api("/api/settings/demo/seed", { method: "POST" });
       await load();
       setMessage("Demo seed checked");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function seedDerien() {
+    setBusy(true);
+    try {
+      await api("/api/settings/derien-poc/seed", { method: "POST" });
+      await load();
+      setMessage("De Rien POC seed checked");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reseedDerien() {
+    if (
+      !window.confirm(
+        "Delete and recreate the De Rien POC brand (knowledge, personality, simulated inbox)? Other brands stay."
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await api("/api/settings/derien-poc/reseed", { method: "POST" });
+      await load();
+      setMessage("De Rien POC reseeded");
     } finally {
       setBusy(false);
     }
@@ -262,6 +307,82 @@ export function SettingsPage() {
             </p>
           </>
         ) : null}
+      </div>
+
+      <div className="panel">
+        <h2>De Rien Skincare POC</h2>
+        <p>
+          {derien?.note ||
+            "Primary real-brand proof of concept. Meta stays simulated until credentials are connected."}
+        </p>
+        {derien?.present ? (
+          <>
+            <table className="table">
+              <tbody>
+                <tr>
+                  <td>Brand</td>
+                  <td>
+                    {derien.name} <code>({derien.slug})</code>
+                  </td>
+                </tr>
+                <tr>
+                  <td>Website</td>
+                  <td>
+                    <a href={derien.website} target="_blank" rel="noreferrer">
+                      {derien.website}
+                    </a>
+                  </td>
+                </tr>
+                <tr>
+                  <td>Instagram</td>
+                  <td>
+                    <a href={derien.instagram} target="_blank" rel="noreferrer">
+                      {derien.instagram}
+                    </a>
+                  </td>
+                </tr>
+                <tr>
+                  <td>Personality</td>
+                  <td>{derien.personality_name || "—"} (editable on brand page)</td>
+                </tr>
+                <tr>
+                  <td>Knowledge items</td>
+                  <td>{derien.knowledge_count} approved from public site scrape</td>
+                </tr>
+                <tr>
+                  <td>Social delivery</td>
+                  <td>
+                    {derien.poc_simulated
+                      ? "Simulated locally — Meta not connected"
+                      : "Live Meta path"}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            {derien.confirmation_needed.length > 0 ? (
+              <>
+                <h3 style={{ fontFamily: "var(--font-display)", marginTop: "1rem" }}>
+                  Needs brand confirmation
+                </h3>
+                <ul style={{ color: "var(--text-muted)", lineHeight: 1.6 }}>
+                  {derien.confirmation_needed.map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+          </>
+        ) : (
+          <p>De Rien POC is not loaded yet.</p>
+        )}
+        <div className="row-actions">
+          <button className="btn secondary" type="button" disabled={busy} onClick={() => void seedDerien()}>
+            Seed De Rien POC
+          </button>
+          <button className="btn secondary" type="button" disabled={busy} onClick={() => void reseedDerien()}>
+            Reseed De Rien POC
+          </button>
+        </div>
       </div>
 
       <div className="panel">

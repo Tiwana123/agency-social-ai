@@ -65,9 +65,15 @@ async def maybe_moderate_comment(
 
     if action == "hide":
         brand = await db.get(Brand, brand_id)
+        brand_settings = (brand.settings or {}) if brand else {}
         if brand and brand.is_demo:
             # Demo: mark hidden locally — never call Meta
             hide_result = {"status": "demo_local", "reason": "Demo brand — comment hidden locally only"}
+        elif brand and brand_settings.get("poc_simulated"):
+            hide_result = {
+                "status": "poc_local",
+                "reason": "POC simulated — comment hidden locally only (Meta not connected)",
+            }
         elif msg.external_id:
             hide_result = await hide_comment(db, brand_id, msg.external_id, conv.platform)
         else:

@@ -210,7 +210,7 @@ class AIPersonality(Base, TimestampMixin):
     dont_list: Mapped[str] = mapped_column(Text, default="")
     language: Mapped[str] = mapped_column(String(32), default="en")
     system_prompt_extra: Mapped[str] = mapped_column(Text, default="")
-    emoji_policy: Mapped[str] = mapped_column(String(64), default="sparingly")
+    emoji_policy: Mapped[str] = mapped_column(String(255), default="sparingly")
 
     brand: Mapped[Brand] = relationship("Brand", back_populates="personality")
 

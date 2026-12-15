@@ -11,6 +11,9 @@ function deliveryLabel(m: Message): string | null {
   if (send.status === "demo_local") {
     return "Stored locally (demo — Meta not called)";
   }
+  if (send.status === "poc_local") {
+    return "Stored locally (POC — Meta not connected)";
+  }
   if (send.status === "queued_local") {
     return `Stored locally — not sent to Meta${send.reason ? `: ${send.reason}` : ""}`;
   }

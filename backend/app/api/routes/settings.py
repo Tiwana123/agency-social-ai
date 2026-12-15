@@ -1,11 +1,11 @@
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.deps import CurrentAdmin, DbSession
 from app.core.config import get_settings
 from app.core.security import hash_password, verify_password
-from app.db.models import ActivityCategory, Admin
+from app.db.models import AIPersonality, ActivityCategory, Admin, KnowledgeItem
 from app.schemas.auth import AdminOut
 from app.schemas.common import MessageResponse
 from app.services.activity import log_activity
@@ -15,6 +15,14 @@ from app.services.demo_seed import (
     list_demo_brands,
     remove_all_demo_data,
     reseed_demo_data,
+)
+from app.services.derien_seed import (
+    DERIEN_INSTAGRAM,
+    DERIEN_SLUG,
+    DERIEN_WEBSITE,
+    ensure_derien_poc,
+    get_derien_brand,
+    reseed_derien_poc,
 )
 from app.services import meta_oauth
 from app.services.ai import usage_tracker
@@ -159,6 +167,62 @@ async def seed_demo(db: DbSession, admin: CurrentAdmin) -> dict:
 async def reseed_demo(db: DbSession, admin: CurrentAdmin) -> dict:
     """Remove all demo brands then recreate the fictional set."""
     return await reseed_demo_data(db, admin.id)
+
+
+class DerienStatusOut(BaseModel):
+    present: bool
+    brand_id: str | None = None
+    name: str | None = None
+    slug: str = DERIEN_SLUG
+    website: str = DERIEN_WEBSITE
+    instagram: str = DERIEN_INSTAGRAM
+    knowledge_count: int = 0
+    personality_name: str | None = None
+    confirmation_needed: list[str] = []
+    poc_simulated: bool = True
+    note: str
+
+
+@router.get("/derien-poc", response_model=DerienStatusOut)
+async def derien_poc_status(db: DbSession, _: CurrentAdmin) -> DerienStatusOut:
+    brand = await get_derien_brand(db)
+    if brand is None:
+        return DerienStatusOut(
+            present=False,
+            confirmation_needed=[],
+            note="De Rien POC brand not seeded yet.",
+        )
+    k_count = await db.scalar(
+        select(func.count()).select_from(KnowledgeItem).where(KnowledgeItem.brand_id == brand.id)
+    )
+    personality = (
+        await db.execute(select(AIPersonality).where(AIPersonality.brand_id == brand.id))
+    ).scalar_one_or_none()
+    settings = brand.settings or {}
+    return DerienStatusOut(
+        present=True,
+        brand_id=str(brand.id),
+        name=brand.name,
+        slug=brand.slug,
+        knowledge_count=int(k_count or 0),
+        personality_name=personality.display_name if personality else None,
+        confirmation_needed=list(settings.get("confirmation_needed") or []),
+        poc_simulated=bool(settings.get("poc_simulated", True)),
+        note=(
+            "De Rien is a real client POC brand (is_demo=false) with simulated social accounts "
+            "until Meta is connected. Personality and knowledge are editable in the brand screens."
+        ),
+    )
+
+
+@router.post("/derien-poc/seed")
+async def seed_derien_poc(db: DbSession, admin: CurrentAdmin) -> dict:
+    return await ensure_derien_poc(db, admin.id)
+
+
+@router.post("/derien-poc/reseed")
+async def reseed_derien_poc_route(db: DbSession, admin: CurrentAdmin) -> dict:
+    return await reseed_derien_poc(db, admin.id)
 
 
 @router.delete("/demo", response_model=MessageResponse)

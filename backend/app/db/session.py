@@ -42,3 +42,6 @@ async def init_db() -> None:
         await conn.exec_driver_sql(
             "CREATE INDEX IF NOT EXISTS ix_brands_is_demo ON brands (is_demo)"
         )
+        await conn.exec_driver_sql(
+            "ALTER TABLE ai_personalities ALTER COLUMN emoji_policy TYPE VARCHAR(255)"
+        )

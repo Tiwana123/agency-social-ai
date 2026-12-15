@@ -34,12 +34,21 @@ async def send_outbound_message(
 ) -> dict[str, Any]:
     """Send via Meta Graph when credentials + account exist; otherwise queue locally."""
     brand = await db.get(Brand, conv.brand_id)
+    brand_settings = (brand.settings or {}) if brand else {}
     if brand and brand.is_demo:
         # Demo brands never call Meta — simulate a successful local send
         return {
             "status": "demo_local",
             "reason": "Demo brand — message stored locally (Meta not called)",
             "external_id": f"demo_out_{conv.id}",
+            "body_preview": body[:80],
+        }
+    if brand and brand_settings.get("poc_simulated"):
+        # Real POC brand before Meta connect — store locally, never claim Meta delivery
+        return {
+            "status": "poc_local",
+            "reason": "POC simulated social — Meta not connected; message stored locally only",
+            "external_id": f"poc_out_{conv.id}",
             "body_preview": body[:80],
         }
 
