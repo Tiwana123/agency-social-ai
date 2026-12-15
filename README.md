@@ -1,4 +1,4 @@
-# Agency Social AI
+# A-clan Social AI
 
 Multi-brand AI social media management and automation workspace for marketing agencies.
 
@@ -12,6 +12,13 @@ Manages multiple client brands from one dashboard. Agency team only (no client l
 - **Queue:** Redis
 - **AI:** Provider adapter (default Groq free tier; switchable to xAI/Grok or any OpenAI-compatible API)
 - **Meta:** One Facebook/Meta developer app for the agency
+
+## Hosted demo
+
+- **$0 budget (recommended):** **[docs/FREE_HOSTING.md](docs/FREE_HOSTING.md)** — Oracle Cloud Always Free VM + Docker + Postgres + Caddy HTTPS. No paid plan; read charge-avoidance checklist first.
+- **Paid option (~$5/mo):** **[docs/RAILWAY_DEPLOY.md](docs/RAILWAY_DEPLOY.md)** — only if you explicitly approve spend.
+
+Production Docker image serves API + built UI together (`Dockerfile`, `docker-compose.free.yml`).
 
 ## Quick start (Docker)
 
@@ -51,17 +58,18 @@ npm install
 npm run dev
 ```
 
-## First-run onboarding
+## First-run onboarding (no Meta / AI keys required)
 
-1. Sign in as admin.
-2. **Brands → Create brand** (draft/incomplete is fine).
-3. Open the brand → **Social Accounts → Connect with Meta** (requires Meta app credentials).
-4. Select Facebook Page (+ Instagram if available).
-5. Add **Knowledge Centre** items and **Approve** them.
-6. Tune **AI Personality** and **Automation**.
-7. Inbound DMs/comments appear in **Unified Inbox**; uncertain AI replies escalate.
+1. Sign in as admin (`ADMIN_EMAIL` / `ADMIN_PASSWORD`).
+2. On first boot (dev), three fictional **[DEMO]** brands are seeded automatically:
+   - Harbor Roast Coffee, Northline Fitness, Lumen Skin Co
+   - Each has knowledge, conversations, escalations, and simulated social accounts
+3. Explore **Overview**, **Unified Inbox**, **Escalations**, brand workspaces — fully testable offline.
+4. AI defaults to the **demo adapter** (`AI_PROVIDER=demo`) so replies work without `AI_API_KEY`.
+5. When ready for live Meta: follow **Settings → Meta setup** (click-by-click). Create a *real* brand (not demo) to Connect with Meta.
+6. **Settings → Demo data → Remove all demo brands** safely deletes only `is_demo` brands. Real clients are untouched.
 
-Empty brand list + add-brand flow works before any Meta connection.
+Empty brand list + add-brand still works if you remove demos or set `SEED_DEMO_DATA=false`.
 
 ## Configuration
 
@@ -74,7 +82,8 @@ See `.env.example` for all variables. Important ones:
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Bootstrap admin (created if none exists) |
 | `DATABASE_URL` | Async Postgres URL |
 | `REDIS_URL` | ARQ worker queue |
-| `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` | Groq by default |
+| `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` | Default `demo` (no key); set `groq` + key for live AI |
+| `SEED_DEMO_DATA` | Seed fictional `[DEMO]` brands on boot (dev) |
 | `META_APP_ID` / `META_APP_SECRET` | Meta developer app |
 | `META_REDIRECT_URI` | Must match Meta app settings |
 | `META_WEBHOOK_VERIFY_TOKEN` | Webhook verification |
@@ -86,7 +95,7 @@ You must complete these steps in Meta’s UI (this app cannot create your Meta a
 
 1. Go to [https://developers.facebook.com/apps](https://developers.facebook.com/apps) and sign in.
 2. Click **Create App** → choose **Business** (or Other → Business) → continue.
-3. Name the app (e.g. `Agency Social AI`) → create.
+3. Name the app (e.g. `A-clan Social AI`) → create.
 4. In the app dashboard, add products: **Facebook Login for Business** (or Facebook Login) and **Webhooks**; ensure **Messenger** and Instagram messaging permissions are available for your use case.
 5. **App settings → Basic:** copy **App ID** and **App Secret** into `.env` as `META_APP_ID` and `META_APP_SECRET`.
 6. **Facebook Login → Settings:** add Valid OAuth Redirect URI exactly:

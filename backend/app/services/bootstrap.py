@@ -5,9 +5,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.security import hash_password
-from app.db.models import Admin, GlobalSettings
+from app.db.models import ActivityCategory, Admin, GlobalSettings
 from app.services.activity import log_activity
-from app.db.models import ActivityCategory
+from app.services.demo_seed import ensure_demo_data
+from app.services.derien_seed import ensure_derien_poc
 
 
 async def ensure_bootstrap(db: AsyncSession) -> None:
@@ -40,3 +41,12 @@ async def ensure_bootstrap(db: AsyncSession) -> None:
             )
         )
         await db.flush()
+
+    # Fictional demo brands for testing without Meta/AI credentials.
+    # Controlled only by SEED_DEMO_DATA (safe for hosted demo review).
+    if settings.seed_demo_data:
+        await ensure_demo_data(db)
+
+    # Primary real-brand POC (De Rien) — scalable multi-brand architecture unchanged.
+    if settings.seed_derien_poc:
+        await ensure_derien_poc(db)

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.security import decrypt_secret
-from app.db.models import Conversation, MessageChannel, SocialAccount, SocialPlatform
+from app.db.models import Brand, Conversation, MessageChannel, SocialAccount, SocialPlatform
 
 settings = get_settings()
 
@@ -33,6 +33,25 @@ async def send_outbound_message(
     db: AsyncSession, conv: Conversation, body: str
 ) -> dict[str, Any]:
     """Send via Meta Graph when credentials + account exist; otherwise queue locally."""
+    brand = await db.get(Brand, conv.brand_id)
+    brand_settings = (brand.settings or {}) if brand else {}
+    if brand and brand.is_demo:
+        # Demo brands never call Meta — simulate a successful local send
+        return {
+            "status": "demo_local",
+            "reason": "Demo brand — message stored locally (Meta not called)",
+            "external_id": f"demo_out_{conv.id}",
+            "body_preview": body[:80],
+        }
+    if brand and brand_settings.get("poc_simulated"):
+        # Real POC brand before Meta connect — store locally, never claim Meta delivery
+        return {
+            "status": "poc_local",
+            "reason": "POC simulated social — Meta not connected; message stored locally only",
+            "external_id": f"poc_out_{conv.id}",
+            "body_preview": body[:80],
+        }
+
     account, token = await _page_token_for_conversation(db, conv)
     if not token or not account:
         return {

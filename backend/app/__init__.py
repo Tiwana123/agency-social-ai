@@ -1,1 +1,1 @@
-"""Agency Social AI backend."""
+"""A-clan Social AI backend."""

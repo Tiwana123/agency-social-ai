@@ -12,11 +12,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "Agency Social AI"
+    app_name: str = "A-clan Social AI"
     app_env: Literal["development", "staging", "production"] = "development"
     app_debug: bool = True
     app_base_url: str = "http://localhost:8000"
     frontend_url: str = "http://localhost:5173"
+    # Directory of Vite production build (served by FastAPI when present)
+    frontend_dist: str = "../frontend/dist"
     secret_key: str = Field(default="dev-secret-change-me")
     token_encryption_key: str = Field(default="")
 
@@ -31,12 +33,20 @@ class Settings(BaseSettings):
     session_ttl_hours: int = 168
     session_secure_cookie: bool = False
 
-    ai_provider: Literal["groq", "xai", "openai_compatible"] = "groq"
+    ai_provider: Literal["groq", "xai", "openai_compatible", "demo"] = "demo"
     ai_api_key: str = ""
-    ai_model: str = "llama-3.3-70b-versatile"
+    # Groq free-tier chat model (override via AI_MODEL; list via GET /openai/v1/models)
+    ai_model: str = "openai/gpt-oss-20b"
     ai_base_url: str = ""
     ai_confidence_threshold: float = 0.65
     ai_grouping_window_seconds: int = 45
+    # Free-tier protection (local caps — never auto-upgrade or bill)
+    ai_timeout_seconds: float = 45.0
+    ai_max_requests_per_minute: int = 25
+    # When true (default in non-production), seed fictional demo brands on boot if none exist
+    seed_demo_data: bool = True
+    # Seed De Rien Skincare as the primary real-brand POC (Meta still simulated until connected)
+    seed_derien_poc: bool = True
 
     meta_app_id: str = ""
     meta_app_secret: str = ""

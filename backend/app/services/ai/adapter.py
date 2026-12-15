@@ -2,15 +2,25 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
 
 from app.core.config import get_settings
+from app.services.ai.prompts import build_moderation_user_content, build_reply_user_content
+from app.services.ai.usage import usage_tracker
 
 logger = logging.getLogger(__name__)
-settings = get_settings()
+
+# Groq free-tier friendly defaults (override via AI_MODEL; verify with /models)
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
+PROVIDER_BASES = {
+    "groq": "https://api.groq.com/openai/v1",
+    "xai": "https://api.x.ai/v1",
+    "openai_compatible": "",
+}
 
 
 @dataclass
@@ -20,7 +30,20 @@ class AIReplyResult:
     confidence: float
     should_escalate: bool
     reason: str
-    raw: dict[str, Any]
+    raw: dict[str, Any] = field(default_factory=dict)
+    provider: str = "unknown"
+    model: str = ""
+    delivery_note: str = ""
+
+
+@dataclass
+class AIModerationResult:
+    action: str  # allow | hide | escalate
+    classification: str
+    confidence: float
+    reason: str
+    raw: dict[str, Any] = field(default_factory=dict)
+    provider: str = "unknown"
 
 
 class AIAdapter(Protocol):
@@ -33,19 +56,49 @@ class AIAdapter(Protocol):
         customer_memory: str,
     ) -> AIReplyResult: ...
 
+    async def moderate_comment(
+        self,
+        *,
+        comment_body: str,
+        spam_keywords: list[str],
+    ) -> AIModerationResult: ...
 
-PROVIDER_BASES = {
-    "groq": "https://api.groq.com/openai/v1",
-    "xai": "https://api.x.ai/v1",
-    "openai_compatible": "",
-}
+
+def _parse_json_content(content: str) -> dict[str, Any]:
+    content = content.strip()
+    try:
+        parsed = json.loads(content)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+    match = re.search(r"\{[\s\S]*\}", content)
+    if match:
+        parsed = json.loads(match.group(0))
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError("Model did not return JSON object")
 
 
 class OpenAICompatibleAdapter:
-    def __init__(self, base_url: str, api_key: str, model: str) -> None:
+    """OpenAI Chat Completions compatible client (Groq, xAI, etc.)."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: str,
+        model: str,
+        provider: str,
+        timeout_seconds: float,
+        max_requests_per_minute: int,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
+        self.provider = provider
+        self.timeout_seconds = timeout_seconds
+        self.max_requests_per_minute = max_requests_per_minute
 
     async def generate_reply(
         self,
@@ -55,6 +108,7 @@ class OpenAICompatibleAdapter:
         knowledge_snippets: list[str],
         customer_memory: str,
     ) -> AIReplyResult:
+        settings = get_settings()
         if not self.api_key:
             return AIReplyResult(
                 reply=None,
@@ -63,23 +117,29 @@ class OpenAICompatibleAdapter:
                 should_escalate=True,
                 reason="AI_API_KEY not configured",
                 raw={},
+                provider=self.provider,
+                model=self.model,
             )
 
-        knowledge_block = "\n---\n".join(knowledge_snippets) if knowledge_snippets else "(none)"
-        instruction = (
-            "You are a brand social media assistant. Use ONLY the provided brand knowledge. "
-            "Never invent policies, prices, or facts. If unsure, set should_escalate=true and reply null.\n"
-            "Respond with JSON only: "
-            '{"reply": string|null, "classification": string, "confidence": number, '
-            '"should_escalate": boolean, "reason": string}'
-        )
-        user_content = (
-            f"{instruction}\n\n"
-            f"Brand knowledge:\n{knowledge_block}\n\n"
-            f"Customer memory:\n{customer_memory or '(none)'}\n\n"
-            f"Recent customer messages:\n" + "\n".join(f"- {m}" for m in user_messages)
-        )
+        allowed, limit_reason = usage_tracker.can_request(self.max_requests_per_minute)
+        if not allowed:
+            usage_tracker.record_error(limit_reason)
+            return AIReplyResult(
+                reply=None,
+                classification="rate_limited",
+                confidence=0.0,
+                should_escalate=True,
+                reason=limit_reason,
+                raw={"rate_limited": True},
+                provider=self.provider,
+                model=self.model,
+            )
 
+        user_content = build_reply_user_content(
+            knowledge_snippets=knowledge_snippets,
+            customer_memory=customer_memory,
+            user_messages=user_messages,
+        )
         payload = {
             "model": self.model,
             "temperature": 0.2,
@@ -89,8 +149,151 @@ class OpenAICompatibleAdapter:
                 {"role": "user", "content": user_content},
             ],
         }
+        return await self._chat_completion_as_reply(payload, settings.ai_confidence_threshold)
+
+    async def moderate_comment(
+        self,
+        *,
+        comment_body: str,
+        spam_keywords: list[str],
+    ) -> AIModerationResult:
+        if not self.api_key:
+            return AIModerationResult(
+                action="escalate",
+                classification="error",
+                confidence=0.0,
+                reason="AI_API_KEY not configured",
+                provider=self.provider,
+            )
+
+        allowed, limit_reason = usage_tracker.can_request(self.max_requests_per_minute)
+        if not allowed:
+            usage_tracker.record_error(limit_reason)
+            return AIModerationResult(
+                action="escalate",
+                classification="rate_limited",
+                confidence=0.0,
+                reason=limit_reason,
+                raw={"rate_limited": True},
+                provider=self.provider,
+            )
+
+        payload = {
+            "model": self.model,
+            "temperature": 0.0,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You moderate public social comments for a brand. "
+                        "Prefer hide for spam; escalate for threats/severe abuse; allow normal questions."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": build_moderation_user_content(
+                        comment_body=comment_body, spam_keywords=spam_keywords
+                    ),
+                },
+            ],
+        }
+        data, err = await self._post_chat(payload)
+        if err:
+            return AIModerationResult(
+                action="escalate",
+                classification=err["classification"],
+                confidence=0.0,
+                reason=err["reason"],
+                raw=err.get("raw") or {},
+                provider=self.provider,
+            )
         try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            content = data["choices"][0]["message"]["content"]
+            parsed = _parse_json_content(content)
+        except Exception as exc:  # noqa: BLE001
+            usage_tracker.record_error(str(exc))
+            return AIModerationResult(
+                action="escalate",
+                classification="parse_error",
+                confidence=0.0,
+                reason=f"Moderation parse failure: {exc}",
+                raw=data if isinstance(data, dict) else {},
+                provider=self.provider,
+            )
+
+        action = str(parsed.get("action") or "escalate").lower()
+        if action not in {"allow", "hide", "escalate"}:
+            action = "escalate"
+        return AIModerationResult(
+            action=action,
+            classification=str(parsed.get("classification") or "unknown"),
+            confidence=float(parsed.get("confidence") or 0),
+            reason=str(parsed.get("reason") or ""),
+            raw=parsed,
+            provider=self.provider,
+        )
+
+    async def _chat_completion_as_reply(
+        self, payload: dict[str, Any], confidence_threshold: float
+    ) -> AIReplyResult:
+        data, err = await self._post_chat(payload)
+        if err:
+            return AIReplyResult(
+                reply=None,
+                classification=err["classification"],
+                confidence=0.0,
+                should_escalate=True,
+                reason=err["reason"],
+                raw=err.get("raw") or {},
+                provider=self.provider,
+                model=self.model,
+            )
+        try:
+            content = data["choices"][0]["message"]["content"]
+            parsed = _parse_json_content(content)
+            confidence = float(parsed.get("confidence") or 0)
+            should_escalate = bool(parsed.get("should_escalate")) or confidence < confidence_threshold
+            reply = parsed.get("reply")
+            if isinstance(reply, str):
+                reply = reply.strip() or None
+            else:
+                reply = None
+            if should_escalate:
+                reply = None
+            return AIReplyResult(
+                reply=reply,
+                classification=str(parsed.get("classification") or "unknown"),
+                confidence=confidence,
+                should_escalate=should_escalate,
+                reason=str(parsed.get("reason") or ""),
+                raw={
+                    **parsed,
+                    "usage": data.get("usage"),
+                    "model": data.get("model") or self.model,
+                },
+                provider=self.provider,
+                model=str(data.get("model") or self.model),
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("AI response parse failed")
+            usage_tracker.record_error(str(exc))
+            return AIReplyResult(
+                reply=None,
+                classification="parse_error",
+                confidence=0.0,
+                should_escalate=True,
+                reason=f"AI parse failure: {exc}",
+                raw=data if isinstance(data, dict) else {},
+                provider=self.provider,
+                model=self.model,
+            )
+
+    async def _post_chat(
+        self, payload: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
                 resp = await client.post(
                     f"{self.base_url}/chat/completions",
                     headers={
@@ -99,51 +302,70 @@ class OpenAICompatibleAdapter:
                     },
                     json=payload,
                 )
-                data = resp.json()
+                try:
+                    data = resp.json()
+                except Exception:  # noqa: BLE001
+                    data = {"raw_text": resp.text[:1000]}
+
+                if resp.status_code == 429:
+                    retry_after = float(resp.headers.get("retry-after") or 60)
+                    usage_tracker.record_rate_limit(retry_after)
+                    logger.warning("AI provider rate limited (429)")
+                    return None, {
+                        "classification": "rate_limited",
+                        "reason": "AI provider rate limit (free tier). Message kept for human handling.",
+                        "raw": data if isinstance(data, dict) else {},
+                    }
+
                 if resp.status_code >= 400:
-                    logger.error("AI provider error: %s", data)
-                    return AIReplyResult(
-                        reply=None,
-                        classification="provider_error",
-                        confidence=0.0,
-                        should_escalate=True,
-                        reason=f"Provider error: {data}",
-                        raw=data if isinstance(data, dict) else {},
-                    )
-                content = data["choices"][0]["message"]["content"]
-                parsed = json.loads(content)
-                confidence = float(parsed.get("confidence") or 0)
-                should_escalate = bool(parsed.get("should_escalate")) or confidence < settings.ai_confidence_threshold
-                reply = parsed.get("reply")
-                if should_escalate:
-                    reply = None
-                return AIReplyResult(
-                    reply=reply,
-                    classification=str(parsed.get("classification") or "unknown"),
-                    confidence=confidence,
-                    should_escalate=should_escalate,
-                    reason=str(parsed.get("reason") or ""),
-                    raw=parsed,
-                )
+                    usage_tracker.record_error(f"http_{resp.status_code}")
+                    logger.error("AI provider error %s: %s", resp.status_code, data)
+                    return None, {
+                        "classification": "provider_error",
+                        "reason": f"Provider error HTTP {resp.status_code}",
+                        "raw": data if isinstance(data, dict) else {},
+                    }
+
+                usage_tracker.record_success()
+                return data if isinstance(data, dict) else {"raw": data}, None
+        except httpx.TimeoutException:
+            usage_tracker.record_error("timeout")
+            logger.exception("AI provider timeout")
+            return None, {
+                "classification": "timeout",
+                "reason": "AI provider timeout. Message kept for human handling.",
+                "raw": {},
+            }
         except Exception as exc:  # noqa: BLE001
+            usage_tracker.record_error(str(exc))
             logger.exception("AI generation failed")
-            return AIReplyResult(
-                reply=None,
-                classification="error",
-                confidence=0.0,
-                should_escalate=True,
-                reason=f"AI failure: {exc}",
-                raw={},
-            )
+            return None, {
+                "classification": "error",
+                "reason": f"AI failure: {exc}",
+                "raw": {},
+            }
 
 
-def get_ai_adapter() -> OpenAICompatibleAdapter:
+def get_ai_adapter() -> Any:
+    """Return configured provider. Explicit AI_PROVIDER=demo uses local heuristics; otherwise live API."""
+    from app.services.ai.demo_adapter import DemoAIAdapter
+
+    settings = get_settings()
+    if settings.ai_provider == "demo":
+        return DemoAIAdapter()
+
     provider = settings.ai_provider
     base = settings.ai_base_url or PROVIDER_BASES.get(provider) or PROVIDER_BASES["groq"]
     if provider == "openai_compatible" and not settings.ai_base_url:
         base = PROVIDER_BASES["groq"]
+
+    model = settings.ai_model.strip() or DEFAULT_GROQ_MODEL
+
     return OpenAICompatibleAdapter(
         base_url=base,
         api_key=settings.ai_api_key,
-        model=settings.ai_model,
+        model=model,
+        provider=provider,
+        timeout_seconds=settings.ai_timeout_seconds,
+        max_requests_per_minute=settings.ai_max_requests_per_minute,
     )

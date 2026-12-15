@@ -1,35 +1,33 @@
-# Python
+
+build/
+.coverage
+data/
+# Data / uploads
+dist/
+.DS_Store
+*.egg-info/
+.env
+frontend/dist/
+frontend/node_modules/
+frontend/.vite/
+htmlcov/
+.idea/
+# IDE / OS
+.mypy_cache/
+# Node
+*.pem
 __pycache__/
 *.py[cod]
-*.egg-info/
+.pytest_cache/
+# Python
+.ruff_cache/
+secrets/
+# Secrets
+*.sqlite3
+*.swp
+*.tsbuildinfo
+uploads/
 .venv/
 venv/
-.env
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-htmlcov/
-.coverage
-dist/
-build/
-*.tsbuildinfo
-
-# Node
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
-
-# IDE / OS
-.idea/
 .vscode/
-*.swp
-.DS_Store
-
-# Data / uploads
-data/
-uploads/
-*.sqlite3
-
-# Secrets
-*.pem
-secrets/
+dump.rdb

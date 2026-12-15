@@ -21,7 +21,7 @@ export function AppLayout() {
       {open ? <div className="backdrop" onClick={() => setOpen(false)} /> : null}
       <aside className={`sidebar ${open ? "open" : ""}`}>
         <div className="brand-mark">
-          <div className="logo">Agency Social AI</div>
+          <div className="logo">A-clan Social AI</div>
           <div className="tag">Multi-brand automation workspace</div>
         </div>
         <nav>

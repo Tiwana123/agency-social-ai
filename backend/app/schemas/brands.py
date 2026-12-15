@@ -43,6 +43,7 @@ class BrandOut(BaseModel):
     timezone: str
     settings: dict[str, Any]
     setup_complete: bool
+    is_demo: bool = False
     created_at: datetime
     updated_at: datetime
     social_account_count: int = 0

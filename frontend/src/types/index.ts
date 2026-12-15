@@ -18,6 +18,7 @@ export interface Brand {
   timezone: string;
   settings: Record<string, unknown>;
   setup_complete: boolean;
+  is_demo: boolean;
   created_at: string;
   updated_at: string;
   social_account_count: number;
@@ -52,6 +53,8 @@ export interface Message {
   created_at: string;
   confidence: number | null;
   classification: string | null;
+  meta?: Record<string, unknown>;
+  is_hidden_comment?: boolean;
 }
 
 export interface Escalation {
