@@ -35,8 +35,8 @@ class Settings(BaseSettings):
 
     ai_provider: Literal["groq", "xai", "openai_compatible", "demo"] = "demo"
     ai_api_key: str = ""
-    # Groq free-tier models include llama-3.1-8b-instant and llama-3.3-70b-versatile
-    ai_model: str = "llama-3.1-8b-instant"
+    # Groq free-tier chat model (override via AI_MODEL; list via GET /openai/v1/models)
+    ai_model: str = "openai/gpt-oss-20b"
     ai_base_url: str = ""
     ai_confidence_threshold: float = 0.65
     ai_grouping_window_seconds: int = 45

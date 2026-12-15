@@ -15,7 +15,7 @@ Live AI uses Groq’s OpenAI-compatible Chat Completions API. No paid fallback i
    ```env
    AI_PROVIDER=groq
    AI_API_KEY=your_groq_api_key_here
-   AI_MODEL=llama-3.1-8b-instant
+   AI_MODEL=openai/gpt-oss-20b
    AI_TIMEOUT_SECONDS=45
    AI_MAX_REQUESTS_PER_MINUTE=25
    ```
@@ -35,7 +35,7 @@ Live AI uses Groq’s OpenAI-compatible Chat Completions API. No paid fallback i
 
 5. Confirm in the app: **Settings → Connection status → AI** shows `groq` and “live provider (key configured)”.
 
-Optional free models on Groq: `llama-3.1-8b-instant` (default) or `llama-3.3-70b-versatile`.
+Default free chat model: `openai/gpt-oss-20b`. If Groq returns `model_not_found`, list models with your key (`GET https://api.groq.com/openai/v1/models`) and set `AI_MODEL` to an available chat model.
 
 ## What happens without a key
 

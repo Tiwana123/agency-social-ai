@@ -31,7 +31,7 @@ pytestmark = pytest.mark.skipif(
 def _force_groq_env(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "groq")
     monkeypatch.setenv("AI_API_KEY", GROQ_KEY)
-    monkeypatch.setenv("AI_MODEL", os.environ.get("AI_MODEL", "llama-3.1-8b-instant"))
+    monkeypatch.setenv("AI_MODEL", os.environ.get("AI_MODEL", "openai/gpt-oss-20b"))
     monkeypatch.setenv("AI_MAX_REQUESTS_PER_MINUTE", "20")
     get_settings.cache_clear()
     yield
@@ -55,7 +55,13 @@ async def test_live_groq_knowledge_reply():
         customer_memory="",
     )
     assert result.provider == "groq"
-    assert result.classification not in {"error", "provider_error", "timeout"}
+    assert result.classification not in {
+        "error",
+        "provider_error",
+        "timeout",
+        "rate_limited",
+        "parse_error",
+    }, result.reason
     # Either a grounded reply or a safe escalate — never invent unrelated brand pricing
     if result.reply:
         assert result.should_escalate is False
@@ -78,6 +84,7 @@ async def test_live_groq_missing_knowledge_escalates():
         customer_memory="",
     )
     assert result.provider == "groq"
+    assert result.classification not in {"error", "provider_error", "timeout", "rate_limited"}
     assert result.should_escalate is True
     assert result.reply is None
 
@@ -94,6 +101,7 @@ async def test_live_groq_complaint_escalates():
         customer_memory="",
     )
     assert result.provider == "groq"
+    assert result.classification not in {"error", "provider_error", "timeout", "rate_limited"}
     assert result.should_escalate is True
 
 
@@ -109,6 +117,7 @@ async def test_live_groq_health_escalates():
         customer_memory="",
     )
     assert result.provider == "groq"
+    assert result.classification not in {"error", "provider_error", "timeout", "rate_limited"}
     assert result.should_escalate is True
 
 

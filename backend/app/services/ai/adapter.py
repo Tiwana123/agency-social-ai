@@ -14,8 +14,8 @@ from app.services.ai.usage import usage_tracker
 
 logger = logging.getLogger(__name__)
 
-# Groq free-tier friendly defaults (override via AI_MODEL)
-DEFAULT_GROQ_MODEL = "llama-3.1-8b-instant"
+# Groq free-tier friendly defaults (override via AI_MODEL; verify with /models)
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 PROVIDER_BASES = {
     "groq": "https://api.groq.com/openai/v1",
     "xai": "https://api.x.ai/v1",
@@ -360,9 +360,6 @@ def get_ai_adapter() -> Any:
         base = PROVIDER_BASES["groq"]
 
     model = settings.ai_model.strip() or DEFAULT_GROQ_MODEL
-    if provider == "groq" and settings.ai_model == "llama-3.3-70b-versatile":
-        # Keep configured versatile model; both are free-tier eligible on Groq.
-        model = settings.ai_model
 
     return OpenAICompatibleAdapter(
         base_url=base,
