@@ -17,9 +17,9 @@ from app.services.demo_seed import (
     reseed_demo_data,
 )
 from app.services import meta_oauth
+from app.services.ai import usage_tracker
 
 router = APIRouter(prefix="/settings")
-settings = get_settings()
 
 
 class ChangePasswordRequest(BaseModel):
@@ -38,6 +38,10 @@ class AppConfigOut(BaseModel):
     ai_model: str
     ai_key_configured: bool
     ai_using_demo_adapter: bool
+    ai_requests_last_minute: int = 0
+    ai_requests_today: int = 0
+    ai_rate_limited: bool = False
+    ai_max_requests_per_minute: int = 0
     smtp_configured: bool
     escalation_notify_email: EmailStr | str
     seed_demo_data: bool
@@ -65,8 +69,10 @@ class DemoStatusOut(BaseModel):
 
 @router.get("/app-config", response_model=AppConfigOut)
 async def app_config(db: DbSession, _: CurrentAdmin) -> AppConfigOut:
+    settings = get_settings()
     count = await demo_brand_count(db)
-    using_demo = settings.ai_provider == "demo" or not settings.ai_api_key
+    using_demo = settings.ai_provider == "demo"
+    snap = usage_tracker.snapshot()
     return AppConfigOut(
         app_name=settings.app_name,
         app_env=settings.app_env,
@@ -78,6 +84,10 @@ async def app_config(db: DbSession, _: CurrentAdmin) -> AppConfigOut:
         ai_model=settings.ai_model,
         ai_key_configured=bool(settings.ai_api_key),
         ai_using_demo_adapter=using_demo,
+        ai_requests_last_minute=snap.requests_last_minute,
+        ai_requests_today=snap.requests_today,
+        ai_rate_limited=snap.rate_limited,
+        ai_max_requests_per_minute=settings.ai_max_requests_per_minute,
         smtp_configured=bool(settings.smtp_host),
         escalation_notify_email=settings.escalation_notify_email,
         seed_demo_data=settings.seed_demo_data,
@@ -87,6 +97,7 @@ async def app_config(db: DbSession, _: CurrentAdmin) -> AppConfigOut:
 
 @router.get("/meta-setup", response_model=MetaSetupOut)
 async def meta_setup(_: CurrentAdmin) -> MetaSetupOut:
+    settings = get_settings()
     webhook_url = f"{settings.app_base_url.rstrip('/')}/api/meta/webhook"
     steps = [
         "Go to https://developers.facebook.com/apps and sign in.",
@@ -118,6 +129,7 @@ async def meta_setup(_: CurrentAdmin) -> MetaSetupOut:
 
 @router.get("/demo", response_model=DemoStatusOut)
 async def demo_status(db: DbSession, _: CurrentAdmin) -> DemoStatusOut:
+    settings = get_settings()
     brands = await list_demo_brands(db)
     return DemoStatusOut(
         demo_brand_count=len(brands),

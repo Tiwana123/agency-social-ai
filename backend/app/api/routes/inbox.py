@@ -1,6 +1,8 @@
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -16,9 +18,17 @@ from app.db.models import (
 from app.schemas.common import Paginated
 from app.schemas.inbox import ConversationOut, MessageOut, ReplyRequest, TakeoverRequest
 from app.services.activity import log_activity
+from app.services.automation import process_conversation
 from app.services.meta_send import send_outbound_message
 
 router = APIRouter()
+
+
+class ProcessAIRequest(BaseModel):
+    force: bool = Field(
+        default=True,
+        description="Skip grouping window wait so demo/manual runs process immediately",
+    )
 
 
 @router.get("/inbox", response_model=Paginated[ConversationOut])
@@ -181,3 +191,30 @@ async def takeover(
         admin_id=admin.id,
     )
     return ConversationOut.model_validate(conv)
+
+
+@router.post("/conversations/{conversation_id}/process-ai")
+async def process_ai(
+    conversation_id: UUID,
+    db: DbSession,
+    admin: CurrentAdmin,
+    body: ProcessAIRequest | None = None,
+) -> dict[str, Any]:
+    """Manually run the AI automation pipeline for a conversation (demo + real brands)."""
+    result = await db.execute(select(Conversation).where(Conversation.id == conversation_id))
+    conv = result.scalar_one_or_none()
+    if conv is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+
+    force = True if body is None else body.force
+    outcome = await process_conversation(db, str(conversation_id), force=force)
+    await log_activity(
+        db,
+        action="manual_ai_process",
+        message=f"Manual AI process → {outcome.get('status')}",
+        category=ActivityCategory.automation,
+        brand_id=conv.brand_id,
+        admin_id=admin.id,
+        meta={"conversation_id": str(conversation_id), "outcome": outcome},
+    )
+    return outcome

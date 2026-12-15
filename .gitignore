@@ -30,3 +30,4 @@ uploads/
 .venv/
 venv/
 .vscode/
+dump.rdb

@@ -33,10 +33,30 @@ from app.services.email import send_escalation_email
 from app.services.meta_send import send_outbound_message
 
 logger = logging.getLogger(__name__)
-settings = get_settings()
 
 
-async def process_conversation(db: AsyncSession, conversation_id: str) -> dict:
+def _delivery_label(send_result: dict) -> str:
+    status = str(send_result.get("status") or "")
+    if status == "demo_local":
+        return "AI reply stored locally (demo brand — Meta not called)"
+    if status in {"queued_local", "unsupported_channel"}:
+        return f"AI reply stored locally — not sent to Meta ({send_result.get('reason') or status})"
+    if status in {"sent", "sent_public_reply", "sent_private_reply"}:
+        return "Delivered via Meta"
+    if status == "error":
+        return f"Meta send error — reply kept in inbox ({send_result.get('error')})"
+    return f"Delivery status: {status or 'unknown'}"
+
+
+async def process_conversation(
+    db: AsyncSession, conversation_id: str, *, force: bool = False
+) -> dict:
+    """Run brand-scoped AI automation for one conversation.
+
+    Incoming messages are never deleted. On AI failure / rate limit / uncertainty we
+    escalate and keep the thread for humans.
+    """
+    settings = get_settings()
     conv_uuid = uuid.UUID(conversation_id)
     result = await db.execute(
         select(Conversation)
@@ -47,9 +67,8 @@ async def process_conversation(db: AsyncSession, conversation_id: str) -> dict:
     if conv is None:
         return {"status": "missing"}
 
-    # Respect grouping window
     now = datetime.now(timezone.utc)
-    if conv.grouping_deadline:
+    if not force and conv.grouping_deadline:
         deadline = conv.grouping_deadline
         if deadline.tzinfo is None:
             deadline = deadline.replace(tzinfo=timezone.utc)
@@ -81,7 +100,6 @@ async def process_conversation(db: AsyncSession, conversation_id: str) -> dict:
     if is_comment and not auto.reply_to_comments:
         return {"status": "comments_disabled"}
 
-    # Keyword comment-to-DM: only escalate/log for now if keyword matches
     if is_comment and auto.keyword_comment_to_dm and auto.comment_keywords:
         last_in = _latest_inbound(conv)
         if last_in:
@@ -96,7 +114,7 @@ async def process_conversation(db: AsyncSession, conversation_id: str) -> dict:
                     meta={"conversation_id": str(conv.id)},
                 )
 
-    # Brand-isolated knowledge only
+    # Brand-isolated knowledge only — never cross brands
     knowledge_q = await db.execute(
         select(KnowledgeItem).where(
             KnowledgeItem.brand_id == conv.brand_id,
@@ -130,9 +148,20 @@ async def process_conversation(db: AsyncSession, conversation_id: str) -> dict:
         customer_memory=(memory.summary if memory else ""),
     )
 
+    ai_meta = {
+        "ai": result_ai.raw,
+        "provider": result_ai.provider,
+        "model": result_ai.model,
+        "classification": result_ai.classification,
+        "confidence": result_ai.confidence,
+        "reason": result_ai.reason,
+        "should_escalate": result_ai.should_escalate,
+    }
+
     if result_ai.should_escalate or not result_ai.reply:
         holding = auto.holding_message
         send_result = await send_outbound_message(db, conv, holding)
+        delivery = _delivery_label(send_result)
         hold_msg = Message(
             brand_id=conv.brand_id,
             conversation_id=conv.id,
@@ -143,7 +172,12 @@ async def process_conversation(db: AsyncSession, conversation_id: str) -> dict:
             body=holding,
             classification=result_ai.classification,
             confidence=result_ai.confidence,
-            meta={"ai": result_ai.raw, "send": send_result, "holding": True},
+            meta={
+                **ai_meta,
+                "send": send_result,
+                "holding": True,
+                "delivery_label": delivery,
+            },
         )
         db.add(hold_msg)
         esc = Escalation(
@@ -151,8 +185,14 @@ async def process_conversation(db: AsyncSession, conversation_id: str) -> dict:
             conversation_id=conv.id,
             status=EscalationStatus.open,
             reason=result_ai.reason or "AI uncertain or unsafe to reply",
-            priority="normal",
-            meta={"classification": result_ai.classification, "confidence": result_ai.confidence},
+            priority="high"
+            if result_ai.classification in {"complaint", "sensitive_health", "spam_abuse", "rate_limited"}
+            else "normal",
+            meta={
+                "classification": result_ai.classification,
+                "confidence": result_ai.confidence,
+                "provider": result_ai.provider,
+            },
         )
         db.add(esc)
         await db.flush()
@@ -162,13 +202,25 @@ async def process_conversation(db: AsyncSession, conversation_id: str) -> dict:
         await log_activity(
             db,
             action="escalated",
-            message=f"Escalated: {esc.reason}",
+            message=f"Escalated ({result_ai.provider}): {esc.reason}",
             category=ActivityCategory.escalation,
             brand_id=conv.brand_id,
+            meta={
+                "conversation_id": str(conv.id),
+                "provider": result_ai.provider,
+                "classification": result_ai.classification,
+            },
         )
-        return {"status": "escalated", "reason": esc.reason}
+        return {
+            "status": "escalated",
+            "reason": esc.reason,
+            "provider": result_ai.provider,
+            "classification": result_ai.classification,
+            "delivery_label": delivery,
+        }
 
     send_result = await send_outbound_message(db, conv, result_ai.reply)
+    delivery = _delivery_label(send_result)
     out = Message(
         brand_id=conv.brand_id,
         conversation_id=conv.id,
@@ -179,7 +231,11 @@ async def process_conversation(db: AsyncSession, conversation_id: str) -> dict:
         body=result_ai.reply,
         classification=result_ai.classification,
         confidence=result_ai.confidence,
-        meta={"ai": result_ai.raw, "send": send_result},
+        meta={
+            **ai_meta,
+            "send": send_result,
+            "delivery_label": delivery,
+        },
     )
     db.add(out)
     conv.is_unanswered = False
@@ -189,12 +245,27 @@ async def process_conversation(db: AsyncSession, conversation_id: str) -> dict:
     await log_activity(
         db,
         action="ai_replied",
-        message="AI sent automated reply",
+        message=f"AI replied via {result_ai.provider} ({delivery})",
         category=ActivityCategory.automation,
         brand_id=conv.brand_id,
-        meta={"conversation_id": str(conv.id), "confidence": result_ai.confidence},
+        meta={
+            "conversation_id": str(conv.id),
+            "confidence": result_ai.confidence,
+            "provider": result_ai.provider,
+            "model": result_ai.model,
+            "delivery": send_result.get("status"),
+        },
     )
-    return {"status": "replied", "confidence": result_ai.confidence}
+    return {
+        "status": "replied",
+        "confidence": result_ai.confidence,
+        "provider": result_ai.provider,
+        "model": result_ai.model,
+        "classification": result_ai.classification,
+        "delivery_label": delivery,
+        "delivery_status": send_result.get("status"),
+        "threshold": settings.ai_confidence_threshold,
+    }
 
 
 def _latest_inbound(conv: Conversation) -> Message | None:
@@ -204,10 +275,18 @@ def _latest_inbound(conv: Conversation) -> Message | None:
 
 def _build_system_prompt(brand: Brand | None, personality: AIPersonality | None) -> str:
     name = brand.name if brand else "Brand"
+    demo_note = (
+        " This is a DEMO brand — never claim messages were sent on Meta/Facebook/Instagram."
+        if brand and brand.is_demo
+        else ""
+    )
     if personality is None:
-        return f"You represent {name}. Be helpful and accurate. Never invent facts."
+        return (
+            f"You represent {name} only. Be helpful and accurate. Never invent facts."
+            f" Never use other brands' information.{demo_note}"
+        )
     return (
-        f"You are {personality.display_name} for {name}.\n"
+        f"You are {personality.display_name} for {name} only.{demo_note}\n"
         f"Tone: {personality.tone}\n"
         f"Language: {personality.language}\n"
         f"Emoji policy: {personality.emoji_policy}\n"
@@ -215,7 +294,8 @@ def _build_system_prompt(brand: Brand | None, personality: AIPersonality | None)
         f"Do: {personality.do_list}\n"
         f"Don't: {personality.dont_list}\n"
         f"{personality.system_prompt_extra}\n"
-        "Only use approved brand knowledge. Escalate when uncertain."
+        "Only use approved brand knowledge for THIS brand. Escalate when uncertain. "
+        "Never invent prices, policies, medical advice, or cross-brand facts."
     )
 
 

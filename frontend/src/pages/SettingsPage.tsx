@@ -10,6 +10,10 @@ interface AppConfig {
   ai_model: string;
   ai_key_configured: boolean;
   ai_using_demo_adapter: boolean;
+  ai_requests_last_minute?: number;
+  ai_requests_today?: number;
+  ai_rate_limited?: boolean;
+  ai_max_requests_per_minute?: number;
   smtp_configured: boolean;
   escalation_notify_email: string;
   seed_demo_data: boolean;
@@ -167,8 +171,16 @@ export function SettingsPage() {
                 <td>
                   {config.ai_provider} / {config.ai_model} —{" "}
                   {config.ai_using_demo_adapter
-                    ? "using demo adapter (no API key required)"
-                    : "live key configured"}
+                    ? "demo adapter (set AI_PROVIDER=groq + AI_API_KEY in .env for live Groq)"
+                    : config.ai_key_configured
+                      ? "live provider (key configured)"
+                      : "provider selected but AI_API_KEY missing — replies will escalate"}
+                  <div className="meta" style={{ marginTop: "0.35rem" }}>
+                    Free-tier usage: {config.ai_requests_last_minute ?? 0}/
+                    {config.ai_max_requests_per_minute ?? "—"} req/min ·{" "}
+                    {config.ai_requests_today ?? 0} today
+                    {config.ai_rate_limited ? " · rate limited" : ""}
+                  </div>
                 </td>
               </tr>
               <tr>

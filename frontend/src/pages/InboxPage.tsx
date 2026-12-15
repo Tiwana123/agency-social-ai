@@ -2,6 +2,24 @@ import { FormEvent, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Brand, Conversation, Message, Paginated } from "../types";
 
+function deliveryLabel(m: Message): string | null {
+  const meta = m.meta || {};
+  const labeled = meta.delivery_label;
+  if (typeof labeled === "string" && labeled) return labeled;
+  const send = meta.send as { status?: string; reason?: string } | undefined;
+  if (!send?.status) return null;
+  if (send.status === "demo_local") {
+    return "Stored locally (demo — Meta not called)";
+  }
+  if (send.status === "queued_local") {
+    return `Stored locally — not sent to Meta${send.reason ? `: ${send.reason}` : ""}`;
+  }
+  if (send.status === "sent" || send.status?.startsWith("sent_")) {
+    return "Delivered via Meta";
+  }
+  return `Delivery: ${send.status}`;
+}
+
 export function InboxPage() {
   const [brands, setBrands] = useState<Brand[]>([]);
   const [brandId, setBrandId] = useState("");
@@ -11,6 +29,8 @@ export function InboxPage() {
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [reply, setReply] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState("");
 
   async function loadInbox() {
     const params = new URLSearchParams();
@@ -31,6 +51,7 @@ export function InboxPage() {
 
   async function openConversation(c: Conversation) {
     setSelected(c);
+    setAiNote("");
     const data = await api<Paginated<Message>>(`/api/conversations/${c.id}/messages`);
     setMessages(data.items);
   }
@@ -55,6 +76,27 @@ export function InboxPage() {
     });
     setSelected(updated);
     await loadInbox();
+  }
+
+  async function runAi() {
+    if (!selected) return;
+    setAiBusy(true);
+    setAiNote("");
+    try {
+      const outcome = await api<Record<string, unknown>>(`/api/conversations/${selected.id}/process-ai`, {
+        method: "POST",
+        body: JSON.stringify({ force: true }),
+      });
+      const status = String(outcome.status || "");
+      const delivery = outcome.delivery_label ? ` — ${outcome.delivery_label}` : "";
+      setAiNote(`AI result: ${status}${delivery}`);
+      await openConversation(selected);
+      await loadInbox();
+    } catch (err) {
+      setAiNote(err instanceof Error ? err.message : "AI process failed");
+    } finally {
+      setAiBusy(false);
+    }
   }
 
   return (
@@ -106,7 +148,7 @@ export function InboxPage() {
         <div className="split">
           <div>
             {items.length === 0 ? (
-              <div className="empty">No conversations yet. Connect Meta and wait for inbound traffic.</div>
+              <div className="empty">No conversations yet. Use demo brands or connect Meta.</div>
             ) : (
               items.map((c) => (
                 <button
@@ -121,6 +163,7 @@ export function InboxPage() {
                     {c.channel} · {c.is_unread ? "unread" : "read"} ·{" "}
                     {c.is_unanswered ? "unanswered" : "answered"}
                     {c.human_takeover ? " · takeover" : ""}
+                    {c.automation_paused ? " · AI paused" : ""}
                   </div>
                 </button>
               ))
@@ -138,19 +181,34 @@ export function InboxPage() {
                   <button className="btn secondary" type="button" onClick={() => void toggleTakeover(false)}>
                     Resume automation
                   </button>
+                  <button className="btn" type="button" disabled={aiBusy} onClick={() => void runAi()}>
+                    {aiBusy ? "Running AI…" : "Run AI now"}
+                  </button>
                 </div>
+                {aiNote ? <p style={{ color: "var(--accent)", marginBottom: "0.75rem" }}>{aiNote}</p> : null}
                 <div style={{ maxHeight: 360, overflow: "auto", marginBottom: "1rem" }}>
-                  {messages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={`message-bubble ${m.direction === "outbound" ? "outbound" : ""}`}
-                    >
-                      <div className="who">
-                        {m.sender} · {new Date(m.created_at).toLocaleString()}
+                  {messages.map((m) => {
+                    const delivery = deliveryLabel(m);
+                    return (
+                      <div
+                        key={m.id}
+                        className={`message-bubble ${m.direction === "outbound" ? "outbound" : ""}`}
+                      >
+                        <div className="who">
+                          {m.sender} · {new Date(m.created_at).toLocaleString()}
+                          {m.classification ? ` · ${m.classification}` : ""}
+                          {m.confidence != null ? ` · conf ${m.confidence.toFixed(2)}` : ""}
+                          {m.is_hidden_comment ? " · hidden" : ""}
+                        </div>
+                        {m.body}
+                        {delivery ? (
+                          <div className="meta" style={{ marginTop: "0.35rem" }}>
+                            {delivery}
+                          </div>
+                        ) : null}
                       </div>
-                      {m.body}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 <form onSubmit={(e) => void sendReply(e)}>
                   <div className="field">

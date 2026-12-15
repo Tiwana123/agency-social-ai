@@ -53,6 +53,8 @@ export interface Message {
   created_at: string;
   confidence: number | null;
   classification: string | null;
+  meta?: Record<string, unknown>;
+  is_hidden_comment?: boolean;
 }
 
 export interface Escalation {
