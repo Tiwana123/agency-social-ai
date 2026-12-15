@@ -6,46 +6,113 @@ This guide evaluates options, then walks through the **recommended** path: **Ora
 
 **Nothing here is deployed for you automatically.** You create the Oracle account and VM yourself. The agent will not create paid cloud resources without your explicit approval.
 
+Official Always Free reference (verify before you click Create):  
+https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+
+---
+
+## STOP — credit / debit card (read before signup)
+
+Oracle’s Free Tier FAQ states that **most new users must provide a credit or debit card** for identity verification. Oracle may place a **temporary authorization hold** (not a charge) that banks usually release in a few days. Oracle says you are **not charged unless you upgrade** to a paid account — but:
+
+| Your rule | Verdict |
+|-----------|---------|
+| No credit card if avoidable | **Card is usually not avoidable** for ordinary new signups |
+| Exceptions | Some Oracle Academy / CloudWorld / sales-assisted flows may skip the card — uncommon |
+| Automatic upgrade to paid? | **No** — you must explicitly upgrade; trial credits expire without auto-billing *if you stay Always Free* |
+| Risk of accidental charges after card on file | **Yes, if you create non–Always Free resources** or exceed free limits (e.g. outbound transfer) |
+
+**If your requirement is “no payment card at all,” stop here.** Do not create an Oracle account. Use Cursor **Try Live** for internal review instead, or wait until a zero-card path is available to you.
+
+**If you can accept a card for verification only,** continue — but never click **Upgrade**, **Pay as You Go**, or create shapes without the **Always Free-eligible** label.
+
+---
+
+## Was this guide tested on the real app?
+
+| Layer | Tested? |
+|-------|---------|
+| App login, demo brands, inbox, SPA build, `docker-compose.free.yml` design, root `Dockerfile` build on this agent VM | **Yes** (local Linux/x86) |
+| Full Oracle Console signup → Always Free VM → public HTTPS for this repo | **No** — not executed against a live Oracle tenancy from this agent |
+| Dockerfile on **ARM (Ampere A1)** | **Not verified in CI**; official `python`/`node` images support arm64, but first Oracle boot should confirm `docker compose ... up --build` |
+
+Treat Parts 1–6 as an **eligibility-checked runbook**, not a completed production deploy.
+
+---
+
+## Always Free eligibility audit (resources in this guide)
+
+Sources: Oracle “Always Free Resources” docs (home region only).
+
+| Resource in this guide | Always Free? | Limits / notes | Can it incur charges? |
+|------------------------|--------------|----------------|------------------------|
+| **Compute** `VM.Standard.A1.Flex` 1 OCPU / 6 GB | **Yes**, if labeled Always Free-eligible | Tenancy total Ampere free = **2 OCPU + 12 GB** (not 4/24). 1×6 uses half. | **Yes** if you pick a non-free shape, resize above free caps, or create extra A1 VMs past 2 OCPU / 12 GB |
+| **Compute** AMD `VM.Standard.E2.1.Micro` | Yes (up to 2) | **1 GB RAM** — too small for this app; **do not use** | Paid if you use other AMD shapes |
+| **Boot volume** (default ~50 GB) | **Yes** (counts toward 200 GB) | Min ~47–50 GB; home region only | **Yes** if boot/data volumes exceed **200 GB** total or are outside home region |
+| **Extra Block Volume** | Not required by this guide | Would also count toward 200 GB | Over 200 GB → **paid** |
+| **OCI Block Volume backups** | Up to **5** free | Guide uses `pg_dump` files on disk instead | 6th OCI backup → fails or paid depending on account state — avoid |
+| **VCN / subnet / IGW / security lists** | **Yes** (within free networking) | Needed for public access | Misconfigured paid networking products → risk |
+| **Ephemeral public IPv4** on instance VNIC | **Yes** (typical free instance) | One public IP per VNIC in free model | Extra reserved IPs / wrong product → possible charge |
+| **Outbound data transfer** | Free up to about **10 TB/month** (Free Tier networking) | Demo traffic is tiny | **Abuse / large egress above free allowance can bill** |
+| **Inbound data transfer** | Free | Image pulls count as inbound | Low risk |
+| **Flexible Load Balancer** | Optional Always Free 10 Mbps exists | **This guide does not use it** (Caddy on VM) | Creating LB with bandwidth **above** free max → **paid** |
+| **Autonomous DB / HeatWave / NoSQL** | Always Free variants exist | **Do not create** — we use Postgres in Docker | Easy to confuse with paid DB SKUs |
+| **Object Storage** | 20 GB Always Free | Not required | Over limit after trial end can delete data; stay unused |
+| **Caddy + Let’s Encrypt** | Not an Oracle billable product | Free certificates | None from Oracle |
+| **DuckDNS / your DNS** | External | Free tiers vary | Not Oracle |
+| **Redis** | N/A | **Skipped** | — |
+
+### Idle VM reclamation (not a charge, but service loss)
+
+Oracle may **reclaim idle Always Free compute** if over 7 days CPU/network/memory stay very low. Keep light periodic use or accept the risk of deletion.
+
+### Trial credits vs Always Free
+
+Signup often includes a **Free Trial** (credits) **plus** Always Free. Trial ending does **not** automatically convert you to paid if you never upgrade — but any resource **above** Always Free limits can be **disabled/deleted**. Stay inside Always Free sizes from day one.
+
+---
+
+## Safe resource set for this demo (only create these)
+
+1. One VCN (wizard default) in **home region**
+2. One **Ubuntu** image marked Always Free–compatible
+3. One **VM.Standard.A1.Flex** with **≤ 2 OCPU and ≤ 12 GB** total (recommend **1 OCPU / 6 GB**), Always Free-eligible
+4. Default boot volume only (do not attach extra large volumes)
+5. One ephemeral public IP on that instance
+6. Ingress rules: 22 (optional), 80, 443
+7. Software on the VM: Docker, Compose, Caddy (not Oracle marketplace paid listings)
+
+**Do not create:** Autonomous Database, HeatWave, GPU, Flex LB above 10 Mbps, extra VCNs/IPs beyond need, Object Storage dumps, paid monitoring packs.
+
+### Charge-avoidance checklist
+
+- Before every Create: UI shows **Always Free-eligible**
+- Never click **Upgrade** / **Pay as You Go**
+- Billing → **Cost Analysis** = **$0.00**
+- Budget alert at **$1**
+- After trial email: confirm only Always Free resources remain
+
 ---
 
 ## Comparison (honest)
 
 | Option | True $0? | Persistent Postgres | Public HTTPS | Fits FastAPI + React | Main risks / limits |
 |--------|----------|---------------------|--------------|----------------------|---------------------|
-| **Oracle Cloud Always Free** | Yes, if you stay on Always Free shapes | Yes (Postgres in Docker on free block volume) | Yes (Caddy + Let’s Encrypt on free public IP) | Yes (prefer Ampere A1 VM) | Card often required for identity check; capacity “out of host capacity”; easy to create a **paid** shape by mistake |
-| Cursor Cloud Agent **Try Live** | $0 while the agent VM runs | Ephemeral / not for team URL | Desktop session, not a stable public site | Dev only | Not a shared production URL; VM can stop |
-| Railway / Render / Fly Hobby | **No** (card + paid plan or usage) | Varies | Yes | Yes | **Out of budget** — do not use at $0 |
-| Neon free Postgres + static frontend host | Postgres free tier exists | Neon yes; app host often sleeps or is frontend-only | Partial | Backend still needs a free always-on host | Splitting stack; free backend hosts sleep or disappear |
-| Google e2-micro free tier | Limited free, billing account | Possible | Possible | Tight on RAM | Billing account; easy to leave free tier |
+| **Oracle Cloud Always Free** | Yes, if you stay on Always Free shapes **and** accept card verification | Yes (Postgres in Docker on free boot volume) | Yes (Caddy + Let’s Encrypt on free public IP) | Yes (Ampere A1 1 OCPU / 6 GB) | **Card usually required**; capacity shortages; idle reclaim; egress overage edge case |
+| Cursor Cloud Agent **Try Live** | $0 while the agent VM runs | Ephemeral / not for team URL | Desktop session, not a stable public site | Dev only | Not a shared production URL |
+| Railway / Render / Fly Hobby | **No** | Varies | Yes | Yes | **Out of budget** |
 
-**Recommendation for your requirements:** Oracle Cloud **Always Free** Ampere A1 VM, single box running Docker Compose (API+UI image + Postgres). Skip Redis (demo works without it). Skip Railway.
+**Recommendation if card-for-verification is acceptable:** Always Free Ampere A1 + `docker-compose.free.yml`. Skip Redis. Skip Railway. Skip Oracle managed DB.
 
 ---
 
-## Oracle Always Free — what you get (typical)
+## Oracle Always Free — corrected caps (this guide)
 
-- Compute: Ampere A1 (ARM) up to **4 OCPU / 24 GB RAM** shared across free instances — for this demo use **1 OCPU / 6 GB RAM** (comfortable).
-- Alternative: AMD “VM.Standard.E2.1.Micro” (1 GB RAM) — **too small**; avoid for this app.
-- Block storage: up to **200 GB** Always Free across volumes.
-- Public IP: available on free VNIC (stay within free networking limits).
-- **No managed Redis** on Always Free — fine; leave `REDIS_URL` unset.
-
-### Limitations (read these)
-
-1. **Credit card** is often required to verify the account. Always Free should not charge if you only create Always Free resources — but Oracle can charge if you create paid shapes, extra IPs, or leave paid previews running. Watch **Cost Analysis** = $0.
-2. **Availability:** “Out of capacity” for Ampere in some regions is common. Try another home region or retry later.
-3. **You are the sysadmin:** OS updates, firewall, backups are your job.
-4. **ARM (aarch64):** our root `Dockerfile` works on ARM (python/node official images support it).
-5. **Email / Meta / live AI** still optional; demo mode needs no paid APIs.
-6. **Account suspension** if unused or if policy checks fail — check Oracle’s Always Free terms.
-
-### Charge-avoidance checklist (do this every time)
-
-- Only create compute shape marked **Always Free-eligible**.
-- Do **not** enable Oracle Autonomous Database paid tiers, HeatWave, GPU, or Load Balancer Flexible beyond free entitlement unless you confirm Always Free.
-- Do **not** create extra public IPs beyond the free allowance.
-- In **Billing → Cost Analysis**, confirm spend is **0**.
-- Set a budget alert at **$1** (oracle.com → Billing → Budgets) so you get emailed before any surprise.
+- Ampere A1: **2 OCPU + 12 GB RAM total** per Always Free tenancy (official docs). Demo VM: **1 OCPU / 6 GB**.
+- Block storage: **200 GB** total (boot + data) in home region.
+- Volume backups: **5** OCI backups max (prefer `pg_dump` on disk).
+- Public IP: ephemeral on free VNIC; do not shop for paid reserved IP products.
+- Outbound transfer: free within Free Tier allowance (~**10 TB**/mo); keep demo private to avoid surprises.
 
 ---
 
@@ -70,10 +137,10 @@ Internet (HTTPS)
 2. Click **Start for free** / **Sign up**.
 3. Enter email, country/region, and create a Cloud Account name (remember it).
 4. Choose a **Home Region** carefully (cannot change later). Prefer a region where Ampere capacity is usually available (e.g. a major region near you).
-5. Complete identity verification. If asked for a **credit card**, that is for verification; **do not** upgrade to a paid plan. Prefer “Always Free” only.
+5. Identity verification: **most users are asked for a credit/debit card.** If your policy is no card at all, **stop and do not continue.** If you proceed, use the card for verification only — **do not** upgrade to a paid plan.
 6. Wait for the welcome email / console access: https://cloud.oracle.com
 
-**Stop if Oracle only offers a paid trial that forces paid conversion.** Use another home region signup or wait — do not accept paid-only paths for this budget.
+**Stop if** Oracle forces Pay as You Go, or only offers paths that require spending. Always Free resources remain free after a trial only if you never upgrade and stay within Always Free caps.
 
 ---
 
@@ -86,9 +153,9 @@ Internet (HTTPS)
 5. **Shape:** click **Change shape**:
    - Series: **Ampere**
    - Shape: **VM.Standard.A1.Flex**
-   - OCPUs: **1**
-   - Memory: **6 GB** (or 8 if free capacity allows)
-   - Confirm the UI shows **Always Free-eligible**
+   - OCPUs: **1** (tenancy max free Ampere = **2** OCPUs total)
+   - Memory: **6 GB** (tenancy max free Ampere = **12 GB** total)
+   - Confirm the UI shows **Always Free-eligible** — if the label is missing, **cancel**
 6. **Networking:**
    - Create new VCN if needed (wizard default is fine).
    - Assign a **public IPv4 address** (Yes).
