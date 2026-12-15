@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 
 interface AppConfig {
@@ -408,6 +409,9 @@ export function SettingsPage() {
           <button className="btn secondary" type="button" disabled={busy} onClick={() => void reseedDerien()}>
             Reseed De Rien POC
           </button>
+          <Link className="btn" to="/simulation-lab">
+            Open Simulation Lab
+          </Link>
         </div>
       </div>
 

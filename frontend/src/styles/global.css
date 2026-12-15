@@ -368,6 +368,23 @@ select.filter-select:focus {
   border-color: rgba(255, 123, 114, 0.4);
 }
 
+.badge.replied,
+.badge.proposed {
+  color: var(--accent);
+  border-color: rgba(196, 240, 130, 0.35);
+}
+
+.badge.escalated,
+.badge.awaiting_meta {
+  color: var(--warning);
+  border-color: rgba(240, 198, 116, 0.35);
+}
+
+.badge.skipped_moderation {
+  color: var(--info);
+  border-color: rgba(126, 200, 227, 0.35);
+}
+
 .login-page {
   min-height: 100vh;
   display: grid;

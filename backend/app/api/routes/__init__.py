@@ -13,6 +13,7 @@ from app.api.routes import (
     personality,
     reports,
     settings,
+    simulation,
 )
 
 api_router = APIRouter(prefix="/api")
@@ -29,3 +30,4 @@ api_router.include_router(meta.router, tags=["meta"])
 api_router.include_router(reports.router, tags=["reports"])
 api_router.include_router(activity.router, tags=["activity"])
 api_router.include_router(settings.router, tags=["settings"])
+api_router.include_router(simulation.router)

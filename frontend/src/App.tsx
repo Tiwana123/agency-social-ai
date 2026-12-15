@@ -18,6 +18,7 @@ import { BrandAutomationPage } from "./pages/brand/BrandAutomationPage";
 import { BrandConversationsPage } from "./pages/brand/BrandConversationsPage";
 import { BrandHistoryPage } from "./pages/brand/BrandHistoryPage";
 import { BrandSettingsPage } from "./pages/brand/BrandSettingsPage";
+import { SimulationLabPage } from "./pages/SimulationLabPage";
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { admin, loading } = useAuth();
@@ -51,6 +52,7 @@ export function App() {
         <Route path="reports" element={<ReportsPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="simulation-lab" element={<SimulationLabPage />} />
         <Route path="brands/:brandId" element={<BrandLayout />}>
           <Route index element={<BrandOverviewPage />} />
           <Route path="social-accounts" element={<SocialAccountsPage />} />
