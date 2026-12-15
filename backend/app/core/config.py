@@ -12,11 +12,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "Agency Social AI"
+    app_name: str = "A-clan Social AI"
     app_env: Literal["development", "staging", "production"] = "development"
     app_debug: bool = True
     app_base_url: str = "http://localhost:8000"
     frontend_url: str = "http://localhost:5173"
+    # Directory of Vite production build (served by FastAPI when present)
+    frontend_dist: str = "../frontend/dist"
     secret_key: str = Field(default="dev-secret-change-me")
     token_encryption_key: str = Field(default="")
 

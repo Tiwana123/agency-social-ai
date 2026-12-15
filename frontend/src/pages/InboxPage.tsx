@@ -68,7 +68,12 @@ export function InboxPage() {
 
       <div className="panel">
         <div className="row-actions" style={{ marginBottom: "1rem" }}>
-          <select value={brandId} onChange={(e) => setBrandId(e.target.value)}>
+          <select
+            className="filter-select"
+            aria-label="Filter by brand"
+            value={brandId}
+            onChange={(e) => setBrandId(e.target.value)}
+          >
             <option value="">All brands</option>
             {brands.map((b) => (
               <option key={b.id} value={b.id}>
@@ -76,12 +81,22 @@ export function InboxPage() {
               </option>
             ))}
           </select>
-          <select value={unread} onChange={(e) => setUnread(e.target.value)}>
+          <select
+            className="filter-select"
+            aria-label="Filter by unread"
+            value={unread}
+            onChange={(e) => setUnread(e.target.value)}
+          >
             <option value="">Unread: any</option>
             <option value="true">Unread only</option>
             <option value="false">Read</option>
           </select>
-          <select value={unanswered} onChange={(e) => setUnanswered(e.target.value)}>
+          <select
+            className="filter-select"
+            aria-label="Filter by unanswered"
+            value={unanswered}
+            onChange={(e) => setUnanswered(e.target.value)}
+          >
             <option value="">Unanswered: any</option>
             <option value="true">Unanswered only</option>
             <option value="false">Answered</option>

@@ -1,4 +1,4 @@
-# Agency Social AI
+# A-clan Social AI
 
 Multi-brand AI social media management and automation workspace for marketing agencies.
 
@@ -12,6 +12,10 @@ Manages multiple client brands from one dashboard. Agency team only (no client l
 - **Queue:** Redis
 - **AI:** Provider adapter (default Groq free tier; switchable to xAI/Grok or any OpenAI-compatible API)
 - **Meta:** One Facebook/Meta developer app for the agency
+
+## Hosted demo (Railway)
+
+See **[docs/RAILWAY_DEPLOY.md](docs/RAILWAY_DEPLOY.md)** for cost estimate (~$5/mo Hobby) and click-by-click deploy. The production Docker image serves API + built UI together.
 
 ## Quick start (Docker)
 
@@ -88,7 +92,7 @@ You must complete these steps in Meta’s UI (this app cannot create your Meta a
 
 1. Go to [https://developers.facebook.com/apps](https://developers.facebook.com/apps) and sign in.
 2. Click **Create App** → choose **Business** (or Other → Business) → continue.
-3. Name the app (e.g. `Agency Social AI`) → create.
+3. Name the app (e.g. `A-clan Social AI`) → create.
 4. In the app dashboard, add products: **Facebook Login for Business** (or Facebook Login) and **Webhooks**; ensure **Messenger** and Instagram messaging permissions are available for your use case.
 5. **App settings → Basic:** copy **App ID** and **App Secret** into `.env` as `META_APP_ID` and `META_APP_SECRET`.
 6. **Facebook Login → Settings:** add Valid OAuth Redirect URI exactly:

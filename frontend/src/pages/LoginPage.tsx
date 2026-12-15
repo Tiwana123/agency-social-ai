@@ -28,7 +28,7 @@ export function LoginPage() {
   return (
     <div className="login-page">
       <form className="login-card" onSubmit={(e) => void onSubmit(e)}>
-        <div className="logo">Agency Social AI</div>
+        <div className="logo">A-clan Social AI</div>
         <p>Sign in to the agency workspace. Client logins are not available.</p>
         {error ? <div className="error">{error}</div> : null}
         <div className="field">

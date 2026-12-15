@@ -41,6 +41,7 @@ async def ensure_bootstrap(db: AsyncSession) -> None:
         )
         await db.flush()
 
-    # Fictional demo brands for testing without Meta/AI credentials
-    if settings.seed_demo_data and not settings.is_production:
+    # Fictional demo brands for testing without Meta/AI credentials.
+    # Controlled only by SEED_DEMO_DATA (safe for hosted demo review).
+    if settings.seed_demo_data:
         await ensure_demo_data(db)

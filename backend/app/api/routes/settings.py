@@ -90,7 +90,7 @@ async def meta_setup(_: CurrentAdmin) -> MetaSetupOut:
     webhook_url = f"{settings.app_base_url.rstrip('/')}/api/meta/webhook"
     steps = [
         "Go to https://developers.facebook.com/apps and sign in.",
-        "Click Create App → choose Business (or Other → Business) → name it (e.g. Agency Social AI).",
+        "Click Create App → choose Business (or Other → Business) → name it (e.g. A-clan Social AI).",
         "In App settings → Basic, copy App ID and App Secret.",
         f"Put them in your server .env as META_APP_ID and META_APP_SECRET. Restart API + worker.",
         f"Under Facebook Login → Settings, add Valid OAuth Redirect URI exactly: {settings.meta_redirect_uri}",
