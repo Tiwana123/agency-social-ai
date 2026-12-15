@@ -1,0 +1,89 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "Agency Social AI"
+    app_env: Literal["development", "staging", "production"] = "development"
+    app_debug: bool = True
+    app_base_url: str = "http://localhost:8000"
+    frontend_url: str = "http://localhost:5173"
+    secret_key: str = Field(default="dev-secret-change-me")
+    token_encryption_key: str = Field(default="")
+
+    admin_email: str = "admin@example.com"
+    admin_password: str = "change-me-strong-password"
+
+    database_url: str = "postgresql+asyncpg://agency:agency@localhost:5432/agency_social"
+    database_url_sync: str = "postgresql://agency:agency@localhost:5432/agency_social"
+    redis_url: str = "redis://localhost:6379/0"
+
+    session_cookie_name: str = "agency_session"
+    session_ttl_hours: int = 168
+    session_secure_cookie: bool = False
+
+    ai_provider: Literal["groq", "xai", "openai_compatible"] = "groq"
+    ai_api_key: str = ""
+    ai_model: str = "llama-3.3-70b-versatile"
+    ai_base_url: str = ""
+    ai_confidence_threshold: float = 0.65
+    ai_grouping_window_seconds: int = 45
+
+    meta_app_id: str = ""
+    meta_app_secret: str = ""
+    meta_api_version: str = "v21.0"
+    meta_redirect_uri: str = "http://localhost:8000/api/meta/oauth/callback"
+    meta_webhook_verify_token: str = "change-me-webhook-verify-token"
+    meta_oauth_scopes: str = (
+        "pages_show_list,pages_messaging,pages_manage_metadata,"
+        "pages_read_engagement,pages_manage_engagement,"
+        "instagram_basic,instagram_manage_messages,instagram_manage_comments,"
+        "business_management"
+    )
+
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "noreply@example.com"
+    smtp_tls: bool = True
+    escalation_notify_email: str = "admin@example.com"
+
+    auth_rate_limit_per_minute: int = 10
+    api_rate_limit_per_minute: int = 120
+
+    global_automation_enabled: bool = True
+
+    upload_dir: str = "./uploads"
+    max_upload_mb: int = 25
+
+    @field_validator("ai_confidence_threshold")
+    @classmethod
+    def clamp_threshold(cls, v: float) -> float:
+        return max(0.0, min(1.0, v))
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env == "production"
+
+    @property
+    def meta_scopes_list(self) -> list[str]:
+        return [s.strip() for s in self.meta_oauth_scopes.split(",") if s.strip()]
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [self.frontend_url, self.app_base_url]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
