@@ -4,7 +4,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.db.models import KnowledgeApproval, KnowledgeType
+from app.db.models import (
+    KnowledgeApproval,
+    KnowledgeSourceKind,
+    KnowledgeSourceStatus,
+    KnowledgeType,
+)
 
 
 class KnowledgeCreate(BaseModel):
@@ -32,6 +37,7 @@ class KnowledgeUpdate(BaseModel):
 class KnowledgeOut(BaseModel):
     id: UUID
     brand_id: UUID
+    source_id: Optional[UUID] = None
     title: str
     content: str
     knowledge_type: KnowledgeType
@@ -43,6 +49,32 @@ class KnowledgeOut(BaseModel):
     conflict_notes: Optional[str]
     refresh_daily: bool
     last_refreshed_at: Optional[datetime]
+    meta: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class KnowledgeSourceCreate(BaseModel):
+    url: str = Field(min_length=1, max_length=1000)
+    kind: KnowledgeSourceKind = KnowledgeSourceKind.website
+    label: str = Field(default="", max_length=200)
+    status: KnowledgeSourceStatus | None = None
+    refresh_daily: bool = True
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class KnowledgeSourceOut(BaseModel):
+    id: UUID
+    brand_id: UUID
+    kind: KnowledgeSourceKind
+    label: str
+    url: str
+    status: KnowledgeSourceStatus
+    refresh_daily: bool
+    last_refreshed_at: Optional[datetime]
+    last_error: Optional[str]
     meta: dict[str, Any]
     created_at: datetime
     updated_at: datetime

@@ -1,4 +1,5 @@
 from arq.connections import RedisSettings
+from arq.cron import cron
 
 from app.core.config import get_settings
 from app.workers.tasks import (
@@ -20,6 +21,7 @@ class WorkerSettings:
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     max_jobs = 10
-    job_timeout = 300
+    job_timeout = 600
     keep_result = 3600
-    cron_jobs = []  # optional: schedule daily_knowledge_refresh via cron in deploy docs
+    # Daily knowledge refresh ~02:15 UTC (07:15 Asia/Karachi)
+    cron_jobs = [cron(daily_knowledge_refresh, hour=2, minute=15)]

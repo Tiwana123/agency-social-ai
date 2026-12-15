@@ -6,16 +6,20 @@ Primary test brand for A-clan Social AI before Meta connect.
 - Instagram: https://www.instagram.com/derien.pk/
 - Slug: `de-rien-skincare` (`is_demo=false`, `settings.poc_simulated=true`)
 
-## What was imported
+## Knowledge (dynamic, approval-gated)
 
-Approved Knowledge Centre items from the public Shopify storefront:
+Website content is **not** hardcoded in `derien_seed.py`. On seed:
 
-- Product catalogue (prices in PKR + URLs + published details)
-- Bundles where listed
-- Shipping policy (free shipping over Rs. 5000; 2–4 day note; tracking email)
-- Homepage banners
-- Refund/return policy text
-- Safety boundaries (no medical advice)
+1. Registers **website** Knowledge Centre source (`https://derien.pk/`, active, daily refresh).
+2. Registers **Instagram** source (`@derien.pk`, status `awaiting_meta`) — no fake Instagram scrape.
+3. Discovers policy + product pages from the public storefront (sitemap / known policy paths).
+4. Extracts page text (Shopify product `.js` JSON when available) into `knowledge_items`.
+5. Leaves extracted items **unapproved** until a human approves them in Knowledge Centre.
+6. Seeds only a manual **Safety & medical boundaries** item as approved.
+
+Daily ARQ cron + **Run daily refresh now** / per-source **Sync** re-extract URLs. Changed content moves to `proposed` / `unapproved` and is removed from the AI retrieval set until re-approved.
+
+Groq (and the demo adapter) retrieve **approved** knowledge only, ranked per conversation.
 
 Personality: **De Rien Care Guide** — editable under Brands → De Rien → Personality.
 
@@ -38,11 +42,14 @@ Dummy Instagram/Facebook accounts are present **without Meta tokens**. Outbound 
 curl -b cookies -X POST http://127.0.0.1:8000/api/settings/derien-poc/reseed
 ```
 
+After seed, open Knowledge Centre → approve extracted items (or filter Unapproved → Approve).
+
 ## Demo flow
 
 1. Ensure `AI_PROVIDER=groq` + `AI_API_KEY` in `.env`.
-2. Open Inbox → filter De Rien Skincare.
-3. Select a simulated DM → **Run AI now**.
-4. Confirm delivery label: **POC — Meta not connected**.
-5. Test Human takeover / Resume automation.
-6. Edit knowledge or personality in the brand screens — no code deploy required for content updates.
+2. Seed/reseed De Rien; approve website knowledge in Knowledge Centre.
+3. Open Inbox → filter De Rien Skincare.
+4. Select a simulated DM → **Run AI now**.
+5. Confirm delivery label: **POC — Meta not connected**.
+6. Test Human takeover / Resume automation.
+7. Sync website source or run daily refresh — changed pages appear as proposed until approved.

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
 import aiofiles
 import httpx
@@ -17,11 +19,88 @@ from app.db.models import KnowledgeApproval, KnowledgeItem
 
 settings = get_settings()
 
+_UA = {"User-Agent": "AclanSocialAI/1.0"}
+
+
+def _shopify_product_json_url(url: str) -> str | None:
+    """Return .js product endpoint for Shopify product pages, else None."""
+    parsed = urlparse(url)
+    path = parsed.path.rstrip("/")
+    if "/products/" not in path:
+        return None
+    if path.endswith(".js") or path.endswith(".json"):
+        return url
+    return f"{parsed.scheme}://{parsed.netloc}{path}.js"
+
+
+def _format_shopify_product(data: dict, page_url: str) -> tuple[str, str]:
+    title = (data.get("title") or "Product").strip()
+    vendor = (data.get("vendor") or "").strip()
+    product_type = (data.get("type") or data.get("product_type") or "").strip()
+    tags = data.get("tags") or []
+    if isinstance(tags, str):
+        tags = [t.strip() for t in tags.split(",") if t.strip()]
+    variants = data.get("variants") or []
+    prices: list[str] = []
+    for v in variants[:8]:
+        price = v.get("price")
+        if price is None:
+            continue
+        try:
+            # Shopify Ajax product.js variant.price is in currency subunits (cents)
+            amount = float(price) / 100.0
+            prices.append(f"Rs. {amount:,.0f}" if amount == int(amount) else f"Rs. {amount:,.2f}")
+        except (TypeError, ValueError):
+            continue
+    price_line = ", ".join(dict.fromkeys(prices)) if prices else "Price not listed in product JSON"
+
+    body_html = data.get("description") or data.get("body_html") or ""
+    body_text = ""
+    if body_html:
+        soup = BeautifulSoup(str(body_html), "html.parser")
+        body_text = " ".join(soup.get_text(separator=" ").split())
+
+    lines = [
+        f"Name: {title}",
+        f"URL: {page_url.split('?')[0].rstrip('/')}",
+        f"Listed price: {price_line} (from storefront product JSON)",
+    ]
+    if vendor:
+        lines.append(f"Brand/vendor: {vendor}")
+    if product_type:
+        lines.append(f"Type: {product_type}")
+    if tags:
+        lines.append(f"Tags: {', '.join(str(t) for t in tags[:20])}")
+    if body_text:
+        lines.append(f"Details: {body_text[:4000]}")
+    else:
+        lines.append(
+            "Details: No long description published on this product page — "
+            "do not invent ingredients, usage, or claims."
+        )
+    return "\n".join(lines), title
+
 
 async def extract_url_content(url: str) -> tuple[str, str | None]:
+    """Fetch a public URL and extract text for the Knowledge Centre.
+
+    Shopify product pages prefer the storefront `.js` JSON endpoint so prices and
+    titles stay structured; other pages fall back to HTML text extraction.
+    """
     try:
         async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-            resp = await client.get(url, headers={"User-Agent": "AgencySocialAI/1.0"})
+            product_js = _shopify_product_json_url(url)
+            if product_js:
+                js_resp = await client.get(product_js, headers=_UA)
+                if js_resp.status_code < 400:
+                    try:
+                        data = js_resp.json()
+                        if isinstance(data, dict) and data.get("title"):
+                            return _format_shopify_product(data, url)
+                    except (json.JSONDecodeError, ValueError):
+                        pass
+
+            resp = await client.get(url, headers=_UA)
             resp.raise_for_status()
     except httpx.HTTPError as exc:
         raise HTTPException(
