@@ -313,8 +313,14 @@ async def process_conversation(
                 "classification": result_ai.classification,
             },
         )
+        outcome_kind = (
+            "rate_limited"
+            if result_ai.classification == "rate_limited"
+            else "escalated"
+        )
         return {
             "status": "escalated",
+            "outcome_kind": outcome_kind,
             "reason": esc.reason,
             "provider": result_ai.provider,
             "model": result_ai.model,
@@ -375,6 +381,7 @@ async def process_conversation(
     )
     return {
         "status": "replied",
+        "outcome_kind": "ai_reply",
         "confidence": result_ai.confidence,
         "provider": result_ai.provider,
         "model": result_ai.model,

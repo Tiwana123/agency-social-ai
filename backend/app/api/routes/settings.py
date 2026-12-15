@@ -49,7 +49,14 @@ class AppConfigOut(BaseModel):
     ai_requests_last_minute: int = 0
     ai_requests_today: int = 0
     ai_rate_limited: bool = False
+    ai_retry_after_seconds: int = 0
+    ai_rate_limit_kind: str | None = None
+    ai_rate_limit_detail: str | None = None
     ai_max_requests_per_minute: int = 0
+    # Published Groq Free Plan ceilings for the configured chat model (org-level)
+    ai_provider_free_tier_rpm: int = 10
+    ai_provider_free_tier_rpd: int = 100
+    ai_provider_free_tier_tpm: int = 8000
     smtp_configured: bool
     escalation_notify_email: EmailStr | str
     seed_demo_data: bool
@@ -95,7 +102,13 @@ async def app_config(db: DbSession, _: CurrentAdmin) -> AppConfigOut:
         ai_requests_last_minute=snap.requests_last_minute,
         ai_requests_today=snap.requests_today,
         ai_rate_limited=snap.rate_limited,
+        ai_retry_after_seconds=snap.retry_after_seconds,
+        ai_rate_limit_kind=snap.provider_limit_kind,
+        ai_rate_limit_detail=snap.provider_limit_detail,
         ai_max_requests_per_minute=settings.ai_max_requests_per_minute,
+        ai_provider_free_tier_rpm=10,
+        ai_provider_free_tier_rpd=100,
+        ai_provider_free_tier_tpm=8000,
         smtp_configured=bool(settings.smtp_host),
         escalation_notify_email=settings.escalation_notify_email,
         seed_demo_data=settings.seed_demo_data,

@@ -527,12 +527,35 @@ async def run_simulated_turn(
     elif skipped_ai_reason:
         ai_result = {
             "status": "skipped_moderation",
+            "outcome_kind": "moderation_skip",
             "reason": skipped_ai_reason,
             "delivery_intent": "none",
             "delivery_status": "poc_local",
             "delivery_label": "SIMULATED — comment hidden locally (Meta not called)",
             "simulated": True,
         }
+
+    if ai_result is not None and "outcome_kind" not in ai_result:
+        status_tmp = str(ai_result.get("status") or "")
+        classification_tmp = str(ai_result.get("classification") or "")
+        if classification_tmp == "rate_limited" or "rate limit" in str(ai_result.get("reason") or "").lower():
+            ai_result["outcome_kind"] = "rate_limited"
+        elif status_tmp == "replied":
+            ai_result["outcome_kind"] = "ai_reply"
+        elif status_tmp == "escalated":
+            ai_result["outcome_kind"] = "escalated"
+        elif status_tmp == "human_takeover":
+            ai_result["outcome_kind"] = "human_takeover"
+        else:
+            ai_result["outcome_kind"] = status_tmp or "unknown"
+
+    # Explicit price-knowledge check for product-price style enquiries
+    if ai_result is not None:
+        ai_result["knowledge_price_evidence"] = _price_knowledge_evidence(
+            ai_result.get("knowledge_used") or [],
+            ai_result.get("reply") or ai_result.get("generated_response"),
+            body,
+        )
 
     memory_after = (
         await db.execute(
@@ -632,6 +655,34 @@ def _latest_outbound_body(messages: list[Message]) -> str | None:
         if m.direction == MessageDirection.outbound:
             return m.body
     return None
+
+
+def _price_knowledge_evidence(
+    knowledge_used: list[dict[str, Any]],
+    reply: str | None,
+    inbound_body: str,
+) -> dict[str, Any]:
+    """Whether approved knowledge likely grounded a price answer (no invention check)."""
+    blob = " ".join(
+        f"{k.get('title') or ''} {k.get('excerpt') or ''}" for k in knowledge_used
+    ).lower()
+    reply_l = (reply or "").lower()
+    inbound_l = inbound_body.lower()
+    mentions_hyaluronic = "hyaluronic" in inbound_l
+    knowledge_has_product = any(
+        "hyaluronic" in (k.get("title") or "").lower()
+        or "hyaluronic" in (k.get("excerpt") or "").lower()
+        for k in knowledge_used
+    )
+    price_in_knowledge = bool(re.search(r"rs\.?\s*3[, ]?250|3250", blob))
+    price_in_reply = bool(re.search(r"rs\.?\s*3[, ]?250|3250", reply_l))
+    return {
+        "checked": mentions_hyaluronic or "price" in inbound_l,
+        "knowledge_included_product": knowledge_has_product,
+        "price_found_in_approved_knowledge": price_in_knowledge,
+        "price_stated_in_reply": price_in_reply,
+        "grounded": bool(price_in_knowledge and price_in_reply),
+    }
 
 
 def _decision_summary(

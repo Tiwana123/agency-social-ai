@@ -14,6 +14,8 @@ os.environ["META_WEBHOOK_VERIFY_TOKEN"] = "test-verify-token"
 # Full suite logs in many times; keep auth limiter from flaking tests
 os.environ["AUTH_RATE_LIMIT_PER_MINUTE"] = "1000"
 os.environ["API_RATE_LIMIT_PER_MINUTE"] = "5000"
+# Stay under Groq free-tier ~10 RPM for openai/gpt-oss-20b
+os.environ["AI_MAX_REQUESTS_PER_MINUTE"] = "8"
 
 from app.core.config import get_settings
 from app.core.security import hash_password

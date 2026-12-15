@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 
@@ -30,6 +30,14 @@ interface KnowledgeUsed {
   conflict_flag?: boolean;
 }
 
+interface PriceEvidence {
+  checked?: boolean;
+  knowledge_included_product?: boolean;
+  price_found_in_approved_knowledge?: boolean;
+  price_stated_in_reply?: boolean;
+  grounded?: boolean;
+}
+
 interface TurnResult {
   simulated?: boolean;
   meta_called?: boolean;
@@ -49,8 +57,13 @@ interface TurnResult {
   decision_summary?: string;
   memory_before?: string | null;
   memory_after?: string | null;
+  retried?: boolean;
+  retry_after_seconds?: number;
+  rate_limit_kind?: string | null;
+  rate_limit_detail?: string | null;
   ai?: {
     status?: string;
+    outcome_kind?: string;
     classification?: string;
     confidence?: number;
     reason?: string;
@@ -63,7 +76,23 @@ interface TurnResult {
     reply?: string | null;
     holding_message?: string | null;
     knowledge_used?: KnowledgeUsed[];
+    knowledge_price_evidence?: PriceEvidence;
   };
+  // retry endpoint returns fields at top level too
+  status?: string;
+  outcome_kind?: string;
+  classification?: string;
+  reason?: string;
+  provider?: string;
+  model?: string;
+  delivery_intent?: string;
+  delivery_status?: string;
+  delivery_label?: string;
+  generated_response?: string | null;
+  reply?: string | null;
+  holding_message?: string | null;
+  knowledge_used?: KnowledgeUsed[];
+  knowledge_price_evidence?: PriceEvidence;
   messages?: {
     id: string;
     direction: string;
@@ -78,14 +107,40 @@ interface SuiteResult {
   total: number;
   passed: number;
   failed: number;
+  rate_limited_count?: number;
   results: {
     scenario_id: string;
     label: string;
     expect: string;
     ok: boolean;
+    rate_limited?: boolean;
+    ai_status?: string;
     error?: string;
     result?: TurnResult;
   }[];
+}
+
+interface AiStatus {
+  provider: string;
+  model: string;
+  key_configured: boolean;
+  using_demo_adapter: boolean;
+  local_max_requests_per_minute: number;
+  requests_last_minute: number;
+  requests_today_local_counter: number;
+  rate_limited: boolean;
+  retry_after_seconds: number;
+  rate_limit_kind: string | null;
+  rate_limit_detail: string | null;
+  published_free_tier: {
+    model: string;
+    rpm: number;
+    rpd: number;
+    tpm: number;
+    tpd: number;
+    note: string;
+  };
+  why_limits_hit_quickly: string[];
 }
 
 const CHANNELS = [
@@ -110,10 +165,68 @@ function intentLabel(intent?: string) {
   }
 }
 
+function outcomeKind(turn: TurnResult | null | undefined): string {
+  if (!turn) return "unknown";
+  return (
+    turn.ai?.outcome_kind ||
+    turn.outcome_kind ||
+    (turn.ai?.classification === "rate_limited" || turn.classification === "rate_limited"
+      ? "rate_limited"
+      : turn.ai?.status || turn.status || "unknown")
+  );
+}
+
+function outcomeBadgeClass(kind: string): string {
+  if (kind === "ai_reply") return "approved";
+  if (kind === "rate_limited") return "danger";
+  if (kind === "escalated") return "escalated";
+  if (kind === "moderation_skip") return "skipped_moderation";
+  return "";
+}
+
+function outcomeTitle(kind: string): string {
+  switch (kind) {
+    case "ai_reply":
+      return "AI reply succeeded";
+    case "rate_limited":
+      return "Rate-limited — no AI reply (holding / blocked)";
+    case "escalated":
+      return "Escalated (policy / safety — not a rate limit)";
+    case "moderation_skip":
+      return "Moderation skipped AI";
+    case "human_takeover":
+      return "Human takeover — AI skipped";
+    default:
+      return kind;
+  }
+}
+
+function pickAi(turn: TurnResult) {
+  // Normalize retry top-level fields into the same shape as inject turns
+  if (turn.ai) return turn.ai;
+  return {
+    status: turn.status,
+    outcome_kind: turn.outcome_kind,
+    classification: turn.classification,
+    reason: turn.reason,
+    provider: turn.provider,
+    model: turn.model,
+    delivery_intent: turn.delivery_intent,
+    delivery_status: turn.delivery_status,
+    delivery_label: turn.delivery_label,
+    generated_response: turn.generated_response,
+    reply: turn.reply,
+    holding_message: turn.holding_message,
+    knowledge_used: turn.knowledge_used,
+    knowledge_price_evidence: turn.knowledge_price_evidence,
+  };
+}
+
 export function SimulationLabPage() {
   const [brands, setBrands] = useState<SimBrand[]>([]);
   const [brandId, setBrandId] = useState("");
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [channel, setChannel] = useState("ig_dm");
   const [customerName, setCustomerName] = useState("Lab Tester");
   const [customerUsername, setCustomerUsername] = useState("lab.tester");
@@ -129,6 +242,11 @@ export function SimulationLabPage() {
     [brands, brandId],
   );
 
+  const refreshAiStatus = useCallback(async () => {
+    const status = await api<AiStatus>("/api/simulation/ai-status");
+    setAiStatus(status);
+  }, []);
+
   async function load() {
     const [b, s] = await Promise.all([
       api<{ items: SimBrand[] }>("/api/simulation/brands"),
@@ -136,6 +254,7 @@ export function SimulationLabPage() {
     ]);
     setBrands(b.items);
     setScenarios(s.scenarios);
+    await refreshAiStatus();
     if (!brandId) {
       const derien = b.items.find((x) => x.slug === "de-rien-skincare") || b.items[0];
       if (derien) setBrandId(derien.id);
@@ -145,6 +264,14 @@ export function SimulationLabPage() {
   useEffect(() => {
     void load().catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
   }, []);
+
+  useEffect(() => {
+    if (!aiStatus?.rate_limited || !aiStatus.retry_after_seconds) return;
+    const t = window.setTimeout(() => {
+      void refreshAiStatus();
+    }, Math.min(aiStatus.retry_after_seconds, 30) * 1000);
+    return () => window.clearTimeout(t);
+  }, [aiStatus?.rate_limited, aiStatus?.retry_after_seconds, refreshAiStatus]);
 
   async function prepareDerien(reseed: boolean) {
     setBusy(true);
@@ -196,6 +323,7 @@ export function SimulationLabPage() {
         }),
       });
       setLastTurn(result);
+      await refreshAiStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Run failed");
     } finally {
@@ -233,6 +361,7 @@ export function SimulationLabPage() {
         body: JSON.stringify({ brand_id: brandId }),
       });
       setSuite(result);
+      await refreshAiStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Suite failed");
     } finally {
@@ -240,7 +369,49 @@ export function SimulationLabPage() {
     }
   }
 
-  const ai = lastTurn?.ai;
+  async function retryLast() {
+    const convId = lastTurn?.processed_conversation_id || lastTurn?.conversation_id;
+    if (!convId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<TurnResult>("/api/simulation/retry", {
+        method: "POST",
+        body: JSON.stringify({ conversation_id: convId, force: true }),
+      });
+      // Keep inbound context from previous turn when retry returns AI-only payload
+      setLastTurn({
+        ...lastTurn,
+        ...result,
+        inbound: lastTurn?.inbound,
+        comment_to_dm: lastTurn?.comment_to_dm,
+        moderation: lastTurn?.moderation,
+        brand: lastTurn?.brand,
+        approved_knowledge_count: lastTurn?.approved_knowledge_count,
+        ai: pickAi(result),
+        decision_summary: result.decision_summary || lastTurn?.decision_summary,
+      });
+      await refreshAiStatus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Retry failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const ai = lastTurn ? pickAi(lastTurn) : null;
+  const kind = outcomeKind(lastTurn);
+  const priceEvidence = ai?.knowledge_price_evidence;
+  const retryConvId = lastTurn?.processed_conversation_id || lastTurn?.conversation_id;
+  const canRetry = Boolean(retryConvId);
+
+  const suiteAiReplies = suite?.results.filter((r) => outcomeKind(r.result) === "ai_reply").length || 0;
+  const suiteRateLimited =
+    suite?.rate_limited_count ??
+    suite?.results.filter((r) => r.rate_limited || outcomeKind(r.result) === "rate_limited").length ||
+    0;
+  const suiteEscalated =
+    suite?.results.filter((r) => outcomeKind(r.result) === "escalated").length || 0;
 
   return (
     <div>
@@ -249,7 +420,8 @@ export function SimulationLabPage() {
         <p>
           Inject simulated Instagram/Facebook DMs and comments for POC/demo brands, run real Groq,
           and inspect decisions. <strong>Meta is never called.</strong> Delivery is always local
-          (`poc_local` / `demo_local`).
+          (`poc_local` / `demo_local`). Rate limits are never bypassed — unavailable quota escalates
+          or blocks retry instead of inventing answers.
         </p>
         <div className="row-actions" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
           <button className="btn" type="button" disabled={busy} onClick={() => void prepareDerien(false)}>
@@ -266,6 +438,9 @@ export function SimulationLabPage() {
           <button className="btn secondary" type="button" disabled={busy || !brandId} onClick={() => void runAll()}>
             Run full scenario suite
           </button>
+          <button className="btn secondary" type="button" disabled={busy} onClick={() => void refreshAiStatus()}>
+            Refresh AI quota
+          </button>
         </div>
         {prepareNote ? (
           <p className="meta" style={{ color: "var(--text-muted)", marginTop: "0.75rem" }}>
@@ -273,6 +448,69 @@ export function SimulationLabPage() {
           </p>
         ) : null}
         {error ? <p style={{ color: "var(--danger)" }}>{error}</p> : null}
+      </div>
+
+      <div className="panel">
+        <h2>Groq model &amp; quota</h2>
+        {aiStatus ? (
+          <>
+            <table className="table">
+              <tbody>
+                <tr>
+                  <td>Provider / model</td>
+                  <td>
+                    <code>{aiStatus.provider}</code> · <code>{aiStatus.model}</code>
+                    {aiStatus.using_demo_adapter ? " (demo adapter — no live LLM)" : ""}
+                  </td>
+                </tr>
+                <tr>
+                  <td>Local safety cap</td>
+                  <td>
+                    {aiStatus.requests_last_minute}/{aiStatus.local_max_requests_per_minute} req/min
+                    (kept under Groq free-tier ~{aiStatus.published_free_tier.rpm} RPM)
+                  </td>
+                </tr>
+                <tr>
+                  <td>Published free tier</td>
+                  <td>
+                    {aiStatus.published_free_tier.rpm} RPM · {aiStatus.published_free_tier.rpd} RPD ·{" "}
+                    {aiStatus.published_free_tier.tpm.toLocaleString()} TPM ·{" "}
+                    {aiStatus.published_free_tier.tpd.toLocaleString()} TPD
+                  </td>
+                </tr>
+                <tr>
+                  <td>Quota state</td>
+                  <td>
+                    {aiStatus.rate_limited ? (
+                      <>
+                        <span className="badge danger">rate limited</span>{" "}
+                        {aiStatus.rate_limit_kind ? <code>{aiStatus.rate_limit_kind}</code> : null}
+                        {aiStatus.retry_after_seconds
+                          ? ` · retry in ~${aiStatus.retry_after_seconds}s`
+                          : ""}
+                        <div className="meta" style={{ color: "var(--text-muted)" }}>
+                          {aiStatus.rate_limit_detail}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="badge approved">available</span>
+                    )}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <details>
+              <summary>Why limits hit quickly</summary>
+              <ul style={{ color: "var(--text-muted)", lineHeight: 1.6 }}>
+                {aiStatus.why_limits_hit_quickly.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </details>
+          </>
+        ) : (
+          <p style={{ color: "var(--text-muted)" }}>Loading AI status…</p>
+        )}
       </div>
 
       <div className="panel">
@@ -321,9 +559,27 @@ export function SimulationLabPage() {
               rows={4}
             />
           </div>
-          <button className="btn" type="submit" disabled={busy || !brandId}>
-            {busy ? "Running…" : "Inject + run AI"}
-          </button>
+          <div className="row-actions">
+            <button className="btn" type="submit" disabled={busy || !brandId || aiStatus?.rate_limited}>
+              {busy ? "Running…" : "Inject + run AI"}
+            </button>
+            <button
+              className="btn secondary"
+              type="button"
+              disabled={busy || !canRetry}
+              onClick={() => void retryLast()}
+              title="Re-run AI on the last conversation when quota is available"
+            >
+              Retry last AI turn
+            </button>
+          </div>
+          {aiStatus?.rate_limited ? (
+            <p style={{ color: "var(--warning)" }}>
+              Quota unavailable — inject is disabled until the timer clears. Use{" "}
+              <strong>Retry last AI turn</strong> after ~{aiStatus.retry_after_seconds}s (no invented
+              answers while blocked).
+            </p>
+          ) : null}
         </form>
         {selectedBrand ? (
           <p className="meta" style={{ color: "var(--text-muted)" }}>
@@ -340,7 +596,7 @@ export function SimulationLabPage() {
               key={s.id}
               className="btn secondary"
               type="button"
-              disabled={busy || !brandId}
+              disabled={busy || !brandId || !!aiStatus?.rate_limited}
               title={s.expect}
               onClick={() => void runScenario(s)}
             >
@@ -354,9 +610,24 @@ export function SimulationLabPage() {
         <div className="panel">
           <h2>Last run — decision trace</h2>
           <p>
+            <span className={`badge ${outcomeBadgeClass(kind)}`}>{outcomeTitle(kind)}</span>{" "}
             <span className="badge danger">SIMULATED</span>{" "}
             <span className="badge">{lastTurn.meta_called ? "Meta called" : "Meta not called"}</span>
+            {lastTurn.retried ? <span className="badge proposed">retried</span> : null}
           </p>
+          {kind === "ai_reply" ? (
+            <p style={{ color: "var(--accent)" }}>
+              This is a real Groq-generated reply grounded in approved knowledge (when snippets are
+              listed below).
+            </p>
+          ) : null}
+          {kind === "rate_limited" ? (
+            <p style={{ color: "var(--warning)" }}>
+              This is <strong>not</strong> an AI product answer — quota blocked Groq, so the system
+              stored a holding/escalation path only. Use <strong>Retry last AI turn</strong> when
+              quota recovers.
+            </p>
+          ) : null}
           <p style={{ color: "var(--text-muted)" }}>{lastTurn.delivery_warning}</p>
           <p>
             <strong>Decision:</strong> {lastTurn.decision_summary}
@@ -374,9 +645,9 @@ export function SimulationLabPage() {
                 </td>
               </tr>
               <tr>
-                <td>AI status</td>
+                <td>Outcome</td>
                 <td>
-                  <span className={`badge ${ai?.status || ""}`}>{ai?.status || "—"}</span>
+                  <span className={`badge ${outcomeBadgeClass(kind)}`}>{kind}</span>
                   {ai?.classification ? ` · ${ai.classification}` : ""}
                   {typeof ai?.confidence === "number" ? ` · confidence ${ai.confidence}` : ""}
                   {ai?.provider ? ` · ${ai.provider}${ai.model ? ` / ${ai.model}` : ""}` : ""}
@@ -392,7 +663,7 @@ export function SimulationLabPage() {
                 </td>
               </tr>
               <tr>
-                <td>Generated response</td>
+                <td>{kind === "ai_reply" ? "AI-generated reply" : "Response / holding text"}</td>
                 <td style={{ whiteSpace: "pre-wrap" }}>
                   {ai?.generated_response || ai?.reply || ai?.holding_message || "—"}
                 </td>
@@ -425,6 +696,24 @@ export function SimulationLabPage() {
                   )}
                 </td>
               </tr>
+              {priceEvidence?.checked ? (
+                <tr>
+                  <td>Price grounding check</td>
+                  <td>
+                    {priceEvidence.grounded ? (
+                      <span className="badge approved">Price grounded in approved knowledge</span>
+                    ) : (
+                      <span className="badge danger">Not grounded in this turn</span>
+                    )}
+                    <div className="meta" style={{ color: "var(--text-muted)" }}>
+                      Product in knowledge: {String(priceEvidence.knowledge_included_product)} ·
+                      Price in approved knowledge:{" "}
+                      {String(priceEvidence.price_found_in_approved_knowledge)} · Price in reply:{" "}
+                      {String(priceEvidence.price_stated_in_reply)}
+                    </div>
+                  </td>
+                </tr>
+              ) : null}
               <tr>
                 <td>Comment → DM</td>
                 <td>
@@ -458,16 +747,15 @@ export function SimulationLabPage() {
             </tbody>
           </table>
           <div className="row-actions">
+            {canRetry ? (
+              <button className="btn" type="button" disabled={busy} onClick={() => void retryLast()}>
+                Retry this conversation’s AI
+              </button>
+            ) : null}
             {lastTurn.conversation_id ? (
               <Link className="btn secondary" to="/inbox">
                 Open Unified Inbox
               </Link>
-            ) : null}
-            {lastTurn.processed_conversation_id &&
-            lastTurn.processed_conversation_id !== lastTurn.conversation_id ? (
-              <span className="meta" style={{ color: "var(--text-muted)" }}>
-                AI processed linked DM {lastTurn.processed_conversation_id}
-              </span>
             ) : null}
           </div>
           {lastTurn.messages && lastTurn.messages.length > 0 ? (
@@ -497,43 +785,46 @@ export function SimulationLabPage() {
         <div className="panel">
           <h2>Suite results</h2>
           <p>
-            Ran {suite.total} scenarios — {suite.passed} completed without transport errors,{" "}
-            {suite.failed} failed. All delivery remains simulated.
+            Ran {suite.total} scenarios — transport ok {suite.passed}, failed {suite.failed}.{" "}
+            <span className="badge approved">{suiteAiReplies} AI replies</span>{" "}
+            <span className="badge escalated">{suiteEscalated} policy escalations</span>{" "}
+            <span className="badge danger">{suiteRateLimited} rate-limited</span>
           </p>
           <table className="table">
             <thead>
               <tr>
                 <th>Scenario</th>
                 <th>Expect</th>
-                <th>Status</th>
+                <th>Outcome</th>
                 <th>Intent</th>
                 <th>Response / reason</th>
               </tr>
             </thead>
             <tbody>
-              {suite.results.map((r) => (
-                <tr key={r.scenario_id}>
-                  <td>{r.label}</td>
-                  <td style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>{r.expect}</td>
-                  <td>
-                    {r.ok ? (
-                      <span className={`badge ${r.result?.ai?.status || "approved"}`}>
-                        {r.result?.ai?.status || "ok"}
-                      </span>
-                    ) : (
-                      <span className="badge danger">error</span>
-                    )}
-                  </td>
-                  <td>{intentLabel(r.result?.ai?.delivery_intent)}</td>
-                  <td style={{ whiteSpace: "pre-wrap", fontSize: "0.9rem" }}>
-                    {r.error ||
-                      r.result?.ai?.generated_response ||
-                      r.result?.ai?.reason ||
-                      r.result?.decision_summary ||
-                      "—"}
-                  </td>
-                </tr>
-              ))}
+              {suite.results.map((r) => {
+                const k = outcomeKind(r.result);
+                return (
+                  <tr key={r.scenario_id}>
+                    <td>{r.label}</td>
+                    <td style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>{r.expect}</td>
+                    <td>
+                      {r.ok ? (
+                        <span className={`badge ${outcomeBadgeClass(k)}`}>{outcomeTitle(k)}</span>
+                      ) : (
+                        <span className="badge danger">error</span>
+                      )}
+                    </td>
+                    <td>{intentLabel(r.result?.ai?.delivery_intent)}</td>
+                    <td style={{ whiteSpace: "pre-wrap", fontSize: "0.9rem" }}>
+                      {r.error ||
+                        (k === "ai_reply"
+                          ? r.result?.ai?.generated_response || r.result?.ai?.reply
+                          : r.result?.ai?.reason || r.result?.decision_summary) ||
+                        "—"}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

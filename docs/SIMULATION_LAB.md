@@ -23,12 +23,30 @@ In the app nav: **Simulation Lab** (`/simulation-lab`).
 | Knowledge | Only **approved** Knowledge Centre items retrieved |
 | Memory | Customer memory before/after shown on each turn |
 
+## Groq free-tier limits (why suites rate-limit quickly)
+
+Configured model: `openai/gpt-oss-20b` via `AI_PROVIDER=groq`.
+
+Published Free Plan ceilings for that model (org-wide): **10 RPM · 100 RPD · 8K TPM · 200K TPD**.
+
+Local safety cap (`AI_MAX_REQUESTS_PER_MINUTE`) is set to **8** (under Groq’s 10 RPM). Hitting provider RPD/RPM/TPM returns 429 → outcome `rate_limited` with a holding message — **answers are never invented**.
+
+The lab shows quota state (`GET /api/simulation/ai-status`) and separates:
+
+- `ai_reply` — real Groq reply
+- `escalated` — policy/safety escalate (not quota)
+- `rate_limited` — quota blocked
+
+Use **Retry last AI turn** / `POST /api/simulation/retry` when the timer clears.
+
 ## API
 
 - `GET /api/simulation/scenarios`
 - `GET /api/simulation/brands`
+- `GET /api/simulation/ai-status` — model + quota snapshot
 - `POST /api/simulation/prepare-derien` `{ reseed, approve_pending_knowledge }`
 - `POST /api/simulation/inject` — custom message (+ optional `run_ai`)
+- `POST /api/simulation/retry` — re-run AI on an existing conversation (blocked while rate-limited)
 - `POST /api/simulation/run-suite` — all presets
 
 Every response includes `simulated: true`, `meta_called: false`, and delivery labels that say Meta was not contacted.
