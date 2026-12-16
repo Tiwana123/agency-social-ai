@@ -45,14 +45,14 @@ def _mock_json_response(payload: dict, *, status: int = 200, headers: dict | Non
 async def test_get_ai_adapter_gemini_primary(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("AI_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
-    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     monkeypatch.setenv("AI_FALLBACK_PROVIDER", "none")
     get_settings.cache_clear()
 
     adapter = get_ai_adapter()
     assert isinstance(adapter, OpenAICompatibleAdapter)
     assert adapter.provider == "gemini"
-    assert adapter.model == "gemini-2.5-flash"
+    assert adapter.model == "gemini-3.5-flash-lite"
     assert "generativelanguage.googleapis.com" in adapter.base_url
     assert adapter.api_key == "test-gemini-key"
 
@@ -65,7 +65,7 @@ async def test_get_ai_adapter_wraps_failover_when_gemini_key_set(
     monkeypatch.setenv("AI_API_KEY", "test-groq-key")
     monkeypatch.setenv("AI_FALLBACK_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
-    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     get_settings.cache_clear()
 
     adapter = get_ai_adapter()
@@ -95,7 +95,7 @@ async def test_failover_uses_gemini_once_on_groq_429(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("AI_API_KEY", "test-groq-key")
     monkeypatch.setenv("AI_FALLBACK_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
-    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     monkeypatch.setenv("AI_MAX_REQUESTS_PER_MINUTE", "100")
     get_settings.cache_clear()
 
@@ -118,7 +118,7 @@ async def test_failover_uses_gemini_once_on_groq_429(monkeypatch: pytest.MonkeyP
         "reason": "Matched approved product knowledge",
     }
     gemini_ok.json.return_value = {
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.5-flash-lite",
         "choices": [{"message": {"content": json.dumps(gemini_payload)}}],
         "usage": {"total_tokens": 80},
     }
@@ -172,7 +172,7 @@ async def test_failover_does_not_rerun_intentional_escalate():
     fallback = OpenAICompatibleAdapter(
         base_url="https://generativelanguage.googleapis.com/v1beta/openai",
         api_key="g",
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         provider="gemini",
         timeout_seconds=10,
         max_requests_per_minute=100,

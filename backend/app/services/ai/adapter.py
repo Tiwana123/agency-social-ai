@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 # Groq free-tier friendly defaults (override via AI_MODEL; verify with /models)
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 # Free-tier Gemini default (override via GEMINI_MODEL). No paid billing / auto-upgrade.
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
 PROVIDER_BASES = {
     "groq": "https://api.groq.com/openai/v1",

@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     ai_fallback_provider: Literal["none", "gemini"] = "gemini"
     gemini_api_key: str = ""
     # Free-tier Gemini model (override via GEMINI_MODEL). No auto-upgrade / paid tier.
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     ai_confidence_threshold: float = 0.65
     ai_grouping_window_seconds: int = 45

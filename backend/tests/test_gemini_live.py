@@ -26,7 +26,7 @@ pytestmark = pytest.mark.skipif(
 def _force_gemini_env(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", GEMINI_KEY)
-    monkeypatch.setenv("GEMINI_MODEL", os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"))
+    monkeypatch.setenv("GEMINI_MODEL", os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"))
     monkeypatch.setenv("AI_FALLBACK_PROVIDER", "none")
     monkeypatch.setenv("AI_MAX_REQUESTS_PER_MINUTE", "30")
     get_settings.cache_clear()

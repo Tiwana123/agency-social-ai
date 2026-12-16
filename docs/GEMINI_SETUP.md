@@ -23,7 +23,7 @@ This integration uses Gemini’s **free tier** via the OpenAI-compatible endpoin
 
    AI_FALLBACK_PROVIDER=gemini
    GEMINI_API_KEY=your_gemini_api_key_here
-   GEMINI_MODEL=gemini-2.5-flash
+   GEMINI_MODEL=gemini-3.5-flash-lite
    ```
 
 4. Save the file. **Never commit `.env`.** Never put the key in the frontend or GitHub.
@@ -44,7 +44,7 @@ Brand isolation, approved-knowledge retrieval, brand personalities, customer mem
 
 ## Free-tier notes
 
-- Default backup model: `gemini-2.5-flash` (free-tier eligible; override with `GEMINI_MODEL` if Google renames models).
+- Default backup model: `gemini-3.5-flash-lite` (free-tier eligible for new AI Studio keys; override with `GEMINI_MODEL` if Google renames models).
 - Local RPM cap (`AI_MAX_REQUESTS_PER_MINUTE`) still applies per provider.
 - If both providers are rate-limited or misconfigured, automation escalates with a holding message and does not invent answers.
 
