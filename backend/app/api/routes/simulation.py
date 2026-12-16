@@ -74,18 +74,37 @@ async def list_scenarios(_: CurrentAdmin) -> dict[str, Any]:
 @router.get("/ai-status")
 async def ai_status(_: CurrentAdmin) -> dict[str, Any]:
     """Model + local/provider quota snapshot for the Simulation Lab."""
+    from app.services.ai.adapter import any_live_provider_available, fallback_available
+    from app.services.ai.usage import tracker_for
+
     get_settings.cache_clear()
     cfg = get_settings()
     snap = usage_tracker.snapshot()
+    gemini_snap = tracker_for("gemini").snapshot()
+    live_ok, live_via = any_live_provider_available()
+    primary_model = (
+        cfg.gemini_model if cfg.ai_provider == "gemini" else cfg.ai_model
+    )
     return {
         "provider": cfg.ai_provider,
-        "model": cfg.ai_model,
-        "key_configured": bool(cfg.ai_api_key),
+        "model": primary_model,
+        "key_configured": bool(cfg.ai_api_key)
+        if cfg.ai_provider != "gemini"
+        else bool(cfg.gemini_api_key),
         "using_demo_adapter": cfg.ai_provider == "demo",
+        "fallback_provider": cfg.ai_fallback_provider,
+        "fallback_configured": fallback_available(),
+        "gemini_model": cfg.gemini_model,
+        "gemini_key_configured": bool(cfg.gemini_api_key),
+        "gemini_rate_limited": gemini_snap.rate_limited,
+        "gemini_retry_after_seconds": gemini_snap.retry_after_seconds,
+        "live_provider_available": live_ok,
+        "live_via": live_via if live_ok else None,
         "local_max_requests_per_minute": cfg.ai_max_requests_per_minute,
         "requests_last_minute": snap.requests_last_minute,
         "requests_today_local_counter": snap.requests_today,
-        "rate_limited": snap.rate_limited,
+        "rate_limited": snap.rate_limited and not (live_ok and live_via == "gemini"),
+        "primary_rate_limited": snap.rate_limited,
         "retry_after_seconds": snap.retry_after_seconds,
         "rate_limit_kind": snap.provider_limit_kind,
         "rate_limit_detail": snap.provider_limit_detail,
@@ -98,14 +117,16 @@ async def ai_status(_: CurrentAdmin) -> dict[str, Any]:
             "tpd": 200000,
             "note": (
                 "Groq Free Plan org limits (published). Hitting RPD/RPM/TPM returns 429; "
-                "we escalate with a holding message and never invent answers."
+                "with GEMINI_API_KEY set we fall back to free-tier Gemini once; "
+                "otherwise we escalate with a holding message and never invent answers."
             ),
         },
         "why_limits_hit_quickly": [
-            f"Configured model is {cfg.ai_model} on Groq free tier (~10 RPM / 100 RPD / 8K TPM).",
-            f"Local safety cap is now {cfg.ai_max_requests_per_minute}/min (was 25, above Groq's 10 RPM).",
-            "Full suite + prior live tests share the same org daily 100-request budget.",
-            "Knowledge-heavy prompts also burn TPM (8K/min), so a few rich replies can 429 even under RPM.",
+            f"Primary model is {cfg.ai_model} on Groq free tier (~10 RPM / 100 RPD / 8K TPM).",
+            f"Local safety cap is {cfg.ai_max_requests_per_minute}/min.",
+            "Full suite + prior live tests share the same org daily request budget.",
+            "Set GEMINI_API_KEY + AI_FALLBACK_PROVIDER=gemini for a free-tier backup "
+            f"(model {cfg.gemini_model}) when Groq is unavailable.",
         ],
     }
 
@@ -204,8 +225,11 @@ async def retry_conversation_ai(
             detail="Retry is only available for demo/POC simulated brands",
         )
 
+    from app.services.ai.adapter import any_live_provider_available
+
+    live_ok, live_detail = any_live_provider_available()
     snap = usage_tracker.snapshot()
-    if snap.rate_limited:
+    if not live_ok:
         await log_activity(
             db,
             action="simulation_retry_blocked",
@@ -228,10 +252,12 @@ async def retry_conversation_ai(
             "retry_after_seconds": snap.retry_after_seconds,
             "rate_limit_kind": snap.provider_limit_kind,
             "rate_limit_detail": snap.provider_limit_detail
+            or live_detail
             or "AI quota unavailable. Wait, then retry — no invented reply was stored.",
             "decision_summary": (
                 f"Retry blocked by rate limit ({snap.provider_limit_kind or 'provider'}). "
-                f"Try again in ~{snap.retry_after_seconds}s. Meta was NOT called."
+                f"Try again in ~{snap.retry_after_seconds}s, or add GEMINI_API_KEY for free-tier "
+                f"fallback. Meta was NOT called."
             ),
         }
 

@@ -26,6 +26,7 @@ In the app nav: **Simulation Lab** (`/simulation-lab`).
 ## Groq free-tier limits (why suites rate-limit quickly)
 
 Configured model: `openai/gpt-oss-20b` via `AI_PROVIDER=groq`.
+Optional free-tier backup: `AI_FALLBACK_PROVIDER=gemini` + `GEMINI_API_KEY` (see `docs/GEMINI_SETUP.md`).
 
 Published Free Plan ceilings for that model (org-wide): **10 RPM · 100 RPD · 8K TPM · 200K TPD**.
 

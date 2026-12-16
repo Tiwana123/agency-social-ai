@@ -1,6 +1,7 @@
 # Groq free-tier setup (secure)
 
-Live AI uses Groq’s OpenAI-compatible Chat Completions API. No paid fallback is configured.
+Live AI uses Groq’s OpenAI-compatible Chat Completions API as the primary provider.
+Optional free-tier Gemini backup is documented in [GEMINI_SETUP.md](./GEMINI_SETUP.md) (`AI_FALLBACK_PROVIDER=gemini`). No paid billing or auto-upgrade is enabled.
 
 ## Where to put your API key (do not paste it into chat)
 

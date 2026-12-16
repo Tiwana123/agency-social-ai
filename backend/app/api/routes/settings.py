@@ -46,6 +46,10 @@ class AppConfigOut(BaseModel):
     ai_model: str
     ai_key_configured: bool
     ai_using_demo_adapter: bool
+    ai_fallback_provider: str = "none"
+    ai_fallback_configured: bool = False
+    gemini_model: str = ""
+    gemini_key_configured: bool = False
     ai_requests_last_minute: int = 0
     ai_requests_today: int = 0
     ai_rate_limited: bool = False
@@ -84,10 +88,20 @@ class DemoStatusOut(BaseModel):
 
 @router.get("/app-config", response_model=AppConfigOut)
 async def app_config(db: DbSession, _: CurrentAdmin) -> AppConfigOut:
+    from app.services.ai.adapter import fallback_available
+
     settings = get_settings()
     count = await demo_brand_count(db)
     using_demo = settings.ai_provider == "demo"
     snap = usage_tracker.snapshot()
+    primary_model = (
+        settings.gemini_model if settings.ai_provider == "gemini" else settings.ai_model
+    )
+    primary_key = (
+        bool(settings.gemini_api_key)
+        if settings.ai_provider == "gemini"
+        else bool(settings.ai_api_key)
+    )
     return AppConfigOut(
         app_name=settings.app_name,
         app_env=settings.app_env,
@@ -96,9 +110,13 @@ async def app_config(db: DbSession, _: CurrentAdmin) -> AppConfigOut:
         meta_redirect_uri=settings.meta_redirect_uri,
         meta_webhook_verify_token_set=bool(settings.meta_webhook_verify_token),
         ai_provider=settings.ai_provider,
-        ai_model=settings.ai_model,
-        ai_key_configured=bool(settings.ai_api_key),
+        ai_model=primary_model,
+        ai_key_configured=primary_key,
         ai_using_demo_adapter=using_demo,
+        ai_fallback_provider=settings.ai_fallback_provider,
+        ai_fallback_configured=fallback_available(),
+        gemini_model=settings.gemini_model,
+        gemini_key_configured=bool(settings.gemini_api_key),
         ai_requests_last_minute=snap.requests_last_minute,
         ai_requests_today=snap.requests_today,
         ai_rate_limited=snap.rate_limited,

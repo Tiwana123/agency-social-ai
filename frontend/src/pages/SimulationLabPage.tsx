@@ -125,10 +125,18 @@ interface AiStatus {
   model: string;
   key_configured: boolean;
   using_demo_adapter: boolean;
+  fallback_provider?: string;
+  fallback_configured?: boolean;
+  gemini_model?: string;
+  gemini_key_configured?: boolean;
+  gemini_rate_limited?: boolean;
+  live_provider_available?: boolean;
+  live_via?: string | null;
   local_max_requests_per_minute: number;
   requests_last_minute: number;
   requests_today_local_counter: number;
   rate_limited: boolean;
+  primary_rate_limited?: boolean;
   retry_after_seconds: number;
   rate_limit_kind: string | null;
   rate_limit_detail: string | null;
@@ -452,7 +460,7 @@ export function SimulationLabPage() {
       </div>
 
       <div className="panel">
-        <h2>Groq model &amp; quota</h2>
+        <h2>AI model &amp; quota</h2>
         {aiStatus ? (
           <>
             <table className="table">
@@ -462,6 +470,22 @@ export function SimulationLabPage() {
                   <td>
                     <code>{aiStatus.provider}</code> · <code>{aiStatus.model}</code>
                     {aiStatus.using_demo_adapter ? " (demo adapter — no live LLM)" : ""}
+                  </td>
+                </tr>
+                <tr>
+                  <td>Gemini fallback</td>
+                  <td>
+                    {aiStatus.fallback_provider === "gemini" ? (
+                      <>
+                        <code>{aiStatus.gemini_model || "gemini"}</code>
+                        {aiStatus.fallback_configured
+                          ? " — key configured (used when Groq is rate-limited)"
+                          : " — add GEMINI_API_KEY in backend .env (free tier)"}
+                        {aiStatus.gemini_rate_limited ? " · Gemini also rate limited" : ""}
+                      </>
+                    ) : (
+                      "disabled (AI_FALLBACK_PROVIDER=none)"
+                    )}
                   </td>
                 </tr>
                 <tr>

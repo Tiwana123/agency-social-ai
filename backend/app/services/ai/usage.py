@@ -126,12 +126,46 @@ class AIUsageTracker:
             self._last_provider_headers = {}
 
 
+# Backward-compatible primary tracker (historically shared / Groq).
+usage_tracker = AIUsageTracker()
+
+_TRACKERS: dict[str, AIUsageTracker] = {
+    "groq": usage_tracker,
+    "default": usage_tracker,
+    "xai": usage_tracker,
+    "openai_compatible": usage_tracker,
+}
+_TRACKERS_LOCK = threading.Lock()
+
+
+def tracker_for(provider: str) -> AIUsageTracker:
+    """Per-provider tracker so a Groq cooldown does not block Gemini fallback."""
+    key = (provider or "default").strip().lower() or "default"
+    with _TRACKERS_LOCK:
+        if key not in _TRACKERS:
+            _TRACKERS[key] = AIUsageTracker()
+        return _TRACKERS[key]
+
+
+def reset_all_trackers() -> None:
+    with _TRACKERS_LOCK:
+        seen: set[int] = set()
+        for tracker in _TRACKERS.values():
+            if id(tracker) in seen:
+                continue
+            seen.add(id(tracker))
+            tracker.reset()
+        if id(usage_tracker) not in seen:
+            usage_tracker.reset()
+
+
 def parse_groq_rate_limit(
     status_code: int,
     headers: Any,
     body: dict[str, Any] | None,
 ) -> tuple[float, str, str]:
-    """Extract retry-after + human detail from a Groq 429 response."""
+    """Extract retry-after + human detail from a provider 429 response (Groq/Gemini)."""
+    del status_code  # reserved for future provider-specific branches
     header_map = {str(k).lower(): str(v) for k, v in dict(headers).items()}
     retry_after = float(header_map.get("retry-after") or 60)
     message = ""
@@ -152,6 +186,8 @@ def parse_groq_rate_limit(
         kind = "rpm"
     elif "token" in lower:
         kind = "tpm"
+    elif "quota" in lower:
+        kind = "rpd"
 
     detail = message or "AI provider rate limit (free tier). Message kept for human handling."
     # Prefer explicit remaining hints from headers when present
@@ -160,6 +196,3 @@ def parse_groq_rate_limit(
     if remaining is not None and limit is not None and kind in {"rpd", "rpm", "unknown"}:
         detail = f"{detail} (remaining requests {remaining}/{limit})"
     return retry_after, kind, detail
-
-
-usage_tracker = AIUsageTracker()
