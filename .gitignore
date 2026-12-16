@@ -27,6 +27,7 @@ secrets/
 *.swp
 *.tsbuildinfo
 uploads/
+backups/
 .venv/
 venv/
 .vscode/

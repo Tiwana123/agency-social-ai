@@ -30,6 +30,7 @@ from app.db.models import (
 )
 from app.services.activity import log_activity
 from app.services.ai import get_ai_adapter
+from app.services.quality import evaluate_ai_reply
 from app.services.email import send_escalation_email
 from app.services.meta_send import send_outbound_message
 
@@ -219,6 +220,13 @@ async def process_conversation(
         customer_memory=(memory.summary if memory else ""),
     )
 
+    quality = evaluate_ai_reply(
+        reply=result_ai.reply,
+        classification=result_ai.classification,
+        confidence=result_ai.confidence,
+        knowledge_used=knowledge_used,
+        should_escalate=result_ai.should_escalate or not result_ai.reply,
+    )
     ai_meta = {
         "ai": result_ai.raw,
         "provider": result_ai.provider,
@@ -228,6 +236,7 @@ async def process_conversation(
         "reason": result_ai.reason,
         "should_escalate": result_ai.should_escalate,
         "knowledge_used": knowledge_used,
+        "quality": quality,
         "simulated": simulated,
     }
 

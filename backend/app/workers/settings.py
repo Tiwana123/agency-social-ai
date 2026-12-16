@@ -23,5 +23,6 @@ class WorkerSettings:
     max_jobs = 10
     job_timeout = 600
     keep_result = 3600
+    max_tries = 3
     # Daily knowledge refresh ~02:15 UTC (07:15 Asia/Karachi)
     cron_jobs = [cron(daily_knowledge_refresh, hour=2, minute=15)]

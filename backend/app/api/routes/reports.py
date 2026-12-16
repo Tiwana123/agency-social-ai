@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -9,6 +10,7 @@ from app.db.models import (
     Conversation,
     Escalation,
     EscalationStatus,
+    KnowledgeApproval,
     KnowledgeItem,
     Message,
     MessageSender,
@@ -44,12 +46,31 @@ async def _stats(db: DbSession, brand_id: UUID | None) -> dict:
     unanswered_q = select(func.count()).select_from(Conversation).where(
         Conversation.is_unanswered.is_(True)
     )
+    pending_k = select(func.count()).select_from(KnowledgeItem).where(
+        KnowledgeItem.approval_status.in_(
+            [KnowledgeApproval.unapproved, KnowledgeApproval.proposed]
+        )
+    )
+    conflicts = select(func.count()).select_from(KnowledgeItem).where(
+        KnowledgeItem.conflict_flag.is_(True)
+    )
     if brand_id is not None:
         msg_ai = msg_ai.where(Message.brand_id == brand_id)
         msg_human = msg_human.where(Message.brand_id == brand_id)
         open_esc = open_esc.where(Escalation.brand_id == brand_id)
         unread_q = unread_q.where(Conversation.brand_id == brand_id)
         unanswered_q = unanswered_q.where(Conversation.brand_id == brand_id)
+        pending_k = pending_k.where(KnowledgeItem.brand_id == brand_id)
+        conflicts = conflicts.where(KnowledgeItem.brand_id == brand_id)
+
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    ai_24 = select(func.count()).select_from(Message).where(
+        Message.sender == MessageSender.ai, Message.created_at >= since
+    )
+    esc_24 = select(func.count()).select_from(Escalation).where(Escalation.created_at >= since)
+    if brand_id is not None:
+        ai_24 = ai_24.where(Message.brand_id == brand_id)
+        esc_24 = esc_24.where(Escalation.brand_id == brand_id)
 
     return {
         "brand_id": str(brand_id) if brand_id else None,
@@ -59,6 +80,13 @@ async def _stats(db: DbSession, brand_id: UUID | None) -> dict:
         "human_replies": await db.scalar(msg_human) or 0,
         "open_escalations": await db.scalar(open_esc) or 0,
         "knowledge_items": await count_model(KnowledgeItem),
+        "pending_knowledge": await db.scalar(pending_k) or 0,
+        "knowledge_conflicts": await db.scalar(conflicts) or 0,
         "unread": await db.scalar(unread_q) or 0,
         "unanswered": await db.scalar(unanswered_q) or 0,
+        "last_24h": {
+            "ai_replies": await db.scalar(ai_24) or 0,
+            "new_escalations": await db.scalar(esc_24) or 0,
+        },
+        "generated_at": datetime.now(timezone.utc).isoformat(),
     }

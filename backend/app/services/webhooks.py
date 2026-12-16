@@ -113,6 +113,15 @@ async def process_meta_webhook(db: AsyncSession, payload: dict[str, Any]) -> dic
                 if platform == SocialPlatform.instagram
                 else MessageChannel.fb_messenger
             )
+            if mid:
+                existing = await db.execute(
+                    select(Message).where(
+                        Message.brand_id == brand_id,
+                        Message.external_id == str(mid),
+                    )
+                )
+                if existing.scalar_one_or_none() is not None:
+                    continue
             conv = await upsert_conversation(
                 db,
                 brand_id=brand_id,
@@ -153,6 +162,14 @@ async def process_meta_webhook(db: AsyncSession, payload: dict[str, Any]) -> dic
                         platform = SocialPlatform.instagram
                         channel = MessageChannel.ig_comment
                 customer_key = str(from_user.get("id") or "unknown")
+                existing = await db.execute(
+                    select(Message).where(
+                        Message.brand_id == brand_id,
+                        Message.external_id == comment_id,
+                    )
+                )
+                if existing.scalar_one_or_none() is not None:
+                    continue
                 conv = await upsert_conversation(
                     db,
                     brand_id=brand_id,
