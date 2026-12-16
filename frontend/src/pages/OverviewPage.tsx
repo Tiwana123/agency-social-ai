@@ -31,9 +31,14 @@ export function OverviewPage() {
           <h1>Overview</h1>
           <p>Agency-wide pulse across all brands. Unread and unanswered are tracked separately.</p>
         </div>
-        <Link className="btn" to="/brands">
-          Add or manage brands
-        </Link>
+        <div className="row-actions">
+          <Link className="btn secondary" to="/workflow">
+            Customer journey
+          </Link>
+          <Link className="btn" to="/brands">
+            Add or manage brands
+          </Link>
+        </div>
       </div>
 
       <div className="stats-grid">
