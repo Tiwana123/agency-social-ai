@@ -86,6 +86,8 @@ class Settings(BaseSettings):
 
     upload_dir: str = "./uploads"
     max_upload_mb: int = 25
+    # Ops / Grok Bot assistant token (gitignored .env only). Empty disables token auth.
+    ops_api_token: str = ""
 
     @field_validator("ai_confidence_threshold")
     @classmethod

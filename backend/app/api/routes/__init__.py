@@ -14,6 +14,8 @@ from app.api.routes import (
     reports,
     settings,
     simulation,
+    health,
+    ops,
 )
 
 api_router = APIRouter(prefix="/api")
@@ -31,3 +33,5 @@ api_router.include_router(reports.router, tags=["reports"])
 api_router.include_router(activity.router, tags=["activity"])
 api_router.include_router(settings.router, tags=["settings"])
 api_router.include_router(simulation.router)
+api_router.include_router(health.router)
+api_router.include_router(ops.router)

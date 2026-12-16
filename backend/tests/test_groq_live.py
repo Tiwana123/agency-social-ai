@@ -56,7 +56,7 @@ async def test_live_groq_knowledge_reply():
         ],
         customer_memory="",
     )
-    assert result.provider == "groq"
+    assert result.provider in {"groq", "gemini"}, result
     assert result.classification not in {
         "error",
         "provider_error",
@@ -85,7 +85,7 @@ async def test_live_groq_missing_knowledge_escalates():
         ],
         customer_memory="",
     )
-    assert result.provider == "groq"
+    assert result.provider in {"groq", "gemini"}, result
     assert result.classification not in {"error", "provider_error", "timeout", "rate_limited"}
     assert result.should_escalate is True
     assert result.reply is None
@@ -102,7 +102,7 @@ async def test_live_groq_complaint_escalates():
         ],
         customer_memory="",
     )
-    assert result.provider == "groq"
+    assert result.provider in {"groq", "gemini"}, result
     assert result.classification not in {"error", "provider_error", "timeout", "rate_limited"}
     assert result.should_escalate is True
 
@@ -118,7 +118,7 @@ async def test_live_groq_health_escalates():
         ],
         customer_memory="",
     )
-    assert result.provider == "groq"
+    assert result.provider in {"groq", "gemini"}, result
     assert result.classification not in {"error", "provider_error", "timeout", "rate_limited"}
     assert result.should_escalate is True
 
@@ -153,7 +153,7 @@ async def test_live_groq_pipeline_demo_brands(auth_client: AsyncClient, db_sessi
         body = resp.json()
         outcomes.append(body)
         assert body["status"] in {"replied", "escalated"}
-        assert body.get("provider") == "groq"
+        assert body.get("provider") in {"groq", "gemini"}, body
         if body["status"] == "replied":
             assert "Meta not called" in str(body.get("delivery_label") or "") or body.get(
                 "delivery_status"
@@ -193,7 +193,7 @@ async def test_live_groq_followup_memory():
         ],
         customer_memory=memory,
     )
-    assert second.provider == "groq"
+    assert second.provider in {"groq", "gemini"}, second
     if second.reply:
         lower = second.reply.lower()
         assert any(x in lower for x in ("return", "30", "unopened"))

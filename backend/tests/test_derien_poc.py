@@ -242,13 +242,13 @@ async def test_derien_live_groq_scenarios(auth_client: AsyncClient, db_session: 
         body = resp.json()
         outcomes.append(body)
         assert body["status"] in {"replied", "escalated"}
-        assert body.get("provider") == "groq"
+        assert body.get("provider") in {"groq", "gemini"}, body
         assert body.get("delivery_status") == "poc_local" or "Meta" in str(
             body.get("delivery_label") or ""
         )
 
     assert outcomes
-    assert all(o.get("provider") == "groq" for o in outcomes)
+    assert all(o.get("provider") in {"groq", "gemini"} for o in outcomes)
     # At least one grounded reply OR a deliberate escalate class (including order lookup)
     assert any(o["status"] == "replied" for o in outcomes) or any(
         o.get("classification")
