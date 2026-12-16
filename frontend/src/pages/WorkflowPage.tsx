@@ -13,10 +13,10 @@ interface Step {
 const STEPS: Step[] = [
   {
     n: 1,
-    title: "Customer message arrives",
-    body: "Someone sends an Instagram or Facebook DM, or leaves a public comment.",
+    title: "Customer DM or comment arrives",
+    body: "Two equal entry points: (1) Instagram DM / Facebook Messenger — the customer messages the brand privately, or (2) a public Instagram/Facebook comment. A DM does not require a comment first.",
     status: "simulated",
-    note: "Simulation Lab and demo/POC brands run today. Live Meta webhooks need a connected Meta app.",
+    note: "Simulation Lab defaults include IG DM tests. Live Meta webhooks need a connected Meta app.",
   },
   {
     n: 2,
@@ -26,21 +26,21 @@ const STEPS: Step[] = [
   },
   {
     n: 3,
-    title: "Comment moderation (comments only)",
-    body: "Spam keywords are checked first. If needed, AI decides allow, hide (never delete), or escalate.",
+    title: "If it is a DM → go straight to the inbox",
+    body: "Private DMs skip public-comment moderation and are saved on that brand’s Unified Inbox thread for that customer.",
+    status: "implemented",
+  },
+  {
+    n: 4,
+    title: "If it is a public comment → moderate (optional keyword → DM)",
+    body: "Spam keywords first, then AI: allow, hide (never delete), or escalate. If a brand keyword matches (for example “price”), A-clan can open or continue a private DM and answer there.",
     status: "implemented",
     note: "Hide is local on demo/POC. Live hide via Meta is ready once accounts are connected.",
   },
   {
-    n: 4,
-    title: "Keyword comment → private DM",
-    body: "If a public comment contains a brand keyword (for example “price”), A-clan opens or continues a private DM instead of only answering in public.",
-    status: "implemented",
-  },
-  {
     n: 5,
     title: "Automation safety checks",
-    body: "AI stops if a human took over, automation is paused, the brand is paused, or the global kill switch is on.",
+    body: "AI stops if a human took over, automation is paused, the brand is paused, or the global kill switch is on. Applies to DMs and comments.",
     status: "implemented",
   },
   {
@@ -99,8 +99,9 @@ export function WorkflowPage() {
         <div>
           <h1>Customer journey</h1>
           <p>
-            How a message moves from Instagram or Facebook into a safe reply or a human handoff —
-            based on the real product, not a pitch deck.
+            How an Instagram/Facebook <strong>DM</strong> or public comment becomes a safe reply or a
+            human handoff — based on the real product. DMs are fully included; they are not
+            comment-only.
           </p>
         </div>
         <div className="row-actions">

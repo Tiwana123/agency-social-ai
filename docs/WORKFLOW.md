@@ -14,34 +14,40 @@ Plain-language map of how a customer message moves through the system **as imple
 
 ## Big picture (non-technical)
 
+**Yes — DMs are a first-class path.** Someone messaging the brand in Instagram DM or Facebook Messenger goes through brand ID → inbox → AI reply (or human takeover / escalate). Public comments are a *second* entry that may stay public or open a DM when a keyword matches. Both end in the same reply brain.
+
 ```mermaid
 flowchart TD
-  A["Customer sends Instagram or Facebook<br/>DM or public comment"] --> B["Message arrives in A-clan"]
+  A1["Instagram / Facebook DM<br/>customer messages the brand privately"] --> B["Message arrives in A-clan"]
+  A2["Public Instagram / Facebook comment"] --> B
   B --> C["Which brand is this?<br/>Brand isolation"]
-  C --> D{"Is this a public comment?"}
-  D -->|Yes| E["Comment moderation<br/>hide spam or escalate"]
-  D -->|No| F["Save to brand inbox"]
-  E --> F
-  F --> G{"Keyword comment → DM?"}
-  G -->|Match| H["Open / continue a private DM thread"]
-  G -->|No match| I["Stay on this conversation"]
-  H --> J["Safety & automation checks"]
+
+  C --> D{"DM or public comment?"}
+  D -->|"Private DM / Messenger"| F["Save DM to brand Unified Inbox"]
+  D -->|Public comment| E["Comment moderation<br/>allow · hide · escalate"]
+  E --> F2["Save comment to brand inbox"]
+  F2 --> G{"Keyword match for comment → DM?"}
+  G -->|Yes e.g. price / order| H["Open or continue a private DM thread"]
+  G -->|No| I["Stay on the comment conversation"]
+  F --> J["Safety & automation checks"]
+  H --> J
   I --> J
+
   J --> K{"Human takeover or AI paused?"}
   K -->|Yes| L["Human handles in Unified Inbox<br/>AI does not reply"]
   K -->|No| M["Load approved knowledge only<br/>+ brand personality + customer memory"]
   M --> N["AI drafts a reply<br/>Groq first, Gemini backup"]
   N --> O{"Safe and confident?"}
-  O -->|Yes| P["Send or store the AI reply"]
+  O -->|Yes| P["Reply in that same thread<br/>DM reply or comment reply"]
   O -->|No| Q["Holding message + escalate to human"]
   P --> R["Log activity · update memory"]
   Q --> R
   L --> R
 
   classDef impl fill:#1e3a2f,stroke:#8fb85a,color:#f3eee4
-  classDef sim fill:#3a3420,stroke:#f0c674,color:#f3eee4
-  classDef pend fill:#2a3038,stroke:#7ec8e3,color:#f3eee4
-  class A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R impl
+  classDef dm fill:#1a2f3a,stroke:#7ec8e3,color:#f3eee4
+  class A1,F,P dm
+  class A2,B,C,D,E,F2,G,H,I,J,K,L,M,N,O,Q,R impl
 ```
 
 ---
@@ -50,11 +56,15 @@ flowchart TD
 
 ### 1. Message comes in
 
+Supported channels today: **Instagram DM**, **Facebook Messenger**, **Instagram comment**, **Facebook comment**.
+
 | Path | Status | What happens |
 | --- | --- | --- |
-| Meta webhook (real IG/FB) | **Pending** live traffic | Webhook code identifies the Page → brand, saves the message, queues AI. Needs Meta App + connected accounts. |
-| Simulation Lab | **Simulated** | Staff inject a test DM/comment. Same AI path; Meta never called. |
+| Meta webhook (real IG/FB) | **Pending** live traffic | Webhook code identifies the Page → brand, saves the DM or comment, queues AI. Needs Meta App + connected accounts. |
+| Simulation Lab | **Simulated** | Staff inject a test **DM** or comment (default scenarios include IG DM price questions). Same AI path; Meta never called. |
 | Demo / De Rien POC brands | **Simulated** delivery | Conversations and AI run for real; outbound is stored locally (`demo_local` / `poc_local`). |
+
+A plain DM does **not** need a public comment first. If the customer only DMs the brand, A-clan still identifies the brand, loads approved knowledge, runs Groq/Gemini, and replies or escalates in that DM thread.
 
 ### 2. Brand identification (**Implemented**)
 
