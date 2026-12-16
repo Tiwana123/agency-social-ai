@@ -1,6 +1,7 @@
 export type BrandStatus = "draft" | "active" | "paused" | "incomplete";
 
 export interface Admin {
+  mfa_enabled?: boolean;
   id: string;
   email: string;
   display_name: string;

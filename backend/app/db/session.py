@@ -97,3 +97,36 @@ async def init_db() -> None:
         await conn.exec_driver_sql(
             "CREATE INDEX IF NOT EXISTS ix_knowledge_items_source_id ON knowledge_items (source_id)"
         )
+        # MFA columns on admins
+        await conn.exec_driver_sql(
+            "ALTER TABLE admins ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE admins ADD COLUMN IF NOT EXISTS mfa_secret_encrypted TEXT NULL"
+        )
+        await conn.exec_driver_sql(
+            "ALTER TABLE admins ADD COLUMN IF NOT EXISTS mfa_confirmed_at TIMESTAMPTZ NULL"
+        )
+        # Global uniqueness: one Meta Page / IG account per platform across brands.
+        # Dedupe safely — keep the oldest row per (platform, external_id).
+        await conn.exec_driver_sql(
+            """
+            DELETE FROM social_accounts a
+            USING social_accounts b
+            WHERE a.platform = b.platform
+              AND a.external_id = b.external_id
+              AND a.created_at > b.created_at
+            """
+        )
+        await conn.exec_driver_sql(
+            """
+            DO $$ BEGIN
+              IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint WHERE conname = 'uq_platform_external_global'
+              ) THEN
+                ALTER TABLE social_accounts
+                  ADD CONSTRAINT uq_platform_external_global UNIQUE (platform, external_id);
+              END IF;
+            END $$
+            """
+        )

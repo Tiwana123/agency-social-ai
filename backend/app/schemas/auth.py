@@ -19,6 +19,7 @@ class AdminOut(BaseModel):
     email: EmailStr
     display_name: str
     is_active: bool
+    mfa_enabled: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -26,3 +27,6 @@ class AdminOut(BaseModel):
 class SessionOut(BaseModel):
     admin: AdminOut
     expires_at: datetime
+    mfa_required: bool = False
+    mfa_enabled: bool = False
+    message: str | None = None

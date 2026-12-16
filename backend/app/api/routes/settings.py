@@ -31,8 +31,8 @@ router = APIRouter(prefix="/settings")
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str = Field(min_length=8)
-    new_password: str = Field(min_length=10, max_length=128)
+    current_password: str = Field(min_length=8, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
 
 
 class AppConfigOut(BaseModel):
@@ -73,7 +73,7 @@ class MetaSetupOut(BaseModel):
     app_secret_set: bool
     redirect_uri: str
     webhook_url: str
-    webhook_verify_token_hint: str
+    webhook_verify_token_set: bool
     api_version: str
     scopes: list[str]
     steps: list[str]
@@ -151,15 +151,15 @@ async def meta_setup(_: CurrentAdmin) -> MetaSetupOut:
         "In the app: Brands → open a real (non-demo) brand → Social Accounts → Connect with Meta → select Page + Instagram.",
         "When ready for real clients, remove demo brands in Settings → Demo data (safe; does not delete real brands).",
     ]
-    token = settings.meta_webhook_verify_token or ""
-    hint = (token[:4] + "…" + token[-4:]) if len(token) > 8 else "(set META_WEBHOOK_VERIFY_TOKEN)"
+    verify = (settings.meta_webhook_verify_token or "").strip()
     return MetaSetupOut(
         configured=meta_oauth.oauth_configured(),
         app_id_set=bool(settings.meta_app_id),
         app_secret_set=bool(settings.meta_app_secret),
         redirect_uri=settings.meta_redirect_uri,
         webhook_url=webhook_url,
-        webhook_verify_token_hint=hint,
+        webhook_verify_token_set=bool(verify)
+        and verify.lower() not in {"change-me-webhook-verify-token", "change-me"},
         api_version=settings.meta_api_version,
         scopes=settings.meta_scopes_list,
         steps=steps,
@@ -312,16 +312,36 @@ async def delete_demo(db: DbSession, admin: CurrentAdmin) -> MessageResponse:
 async def change_password(
     body: ChangePasswordRequest, db: DbSession, admin: CurrentAdmin
 ) -> AdminOut:
+    from datetime import datetime, timezone
+
+    from app.core.startup_checks import validate_password_strength
+    from app.db.models import Session as AdminSession
+
     if not verify_password(body.current_password, admin.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password incorrect")
+    try:
+        validate_password_strength(body.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     result = await db.execute(select(Admin).where(Admin.id == admin.id))
     row = result.scalar_one()
     row.password_hash = hash_password(body.new_password)
+    # Revoke all sessions for this admin (forces re-login everywhere)
+    sessions = (
+        await db.execute(
+            select(AdminSession).where(
+                AdminSession.admin_id == admin.id, AdminSession.revoked_at.is_(None)
+            )
+        )
+    ).scalars().all()
+    now = datetime.now(timezone.utc)
+    for s in sessions:
+        s.revoked_at = now
     await db.flush()
     await log_activity(
         db,
         action="password_changed",
-        message="Admin password changed",
+        message="Admin password changed; all sessions revoked",
         category=ActivityCategory.settings,
         admin_id=admin.id,
     )

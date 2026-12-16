@@ -26,12 +26,41 @@ settings = get_settings()
 
 
 async def resolve_brand_for_page(db: AsyncSession, page_id: str) -> SocialAccount | None:
+    """Resolve a Meta page/IG id to exactly one social account.
+
+    Global uniqueness on (platform, external_id) prevents cross-brand duplicates.
+    If multiple rows still match (e.g. FB+IG sharing page_id), prefer exact
+    external_id match, then connected status, then oldest.
+    """
+    import logging
+
+    from app.db.models import AccountConnectionStatus
+
+    logger = logging.getLogger(__name__)
     result = await db.execute(
         select(SocialAccount).where(
             (SocialAccount.page_id == page_id) | (SocialAccount.external_id == page_id)
         )
     )
-    return result.scalars().first()
+    rows = list(result.scalars().all())
+    if not rows:
+        return None
+    brand_ids = {r.brand_id for r in rows}
+    if len(brand_ids) > 1:
+        logger.error(
+            "Ambiguous Meta page_id=%s mapped to multiple brands=%s — rejecting",
+            page_id,
+            [str(b) for b in brand_ids],
+        )
+        return None
+    rows.sort(
+        key=lambda r: (
+            0 if r.external_id == page_id else 1,
+            0 if r.status == AccountConnectionStatus.connected else 1,
+            r.created_at or datetime.min.replace(tzinfo=timezone.utc),
+        )
+    )
+    return rows[0]
 
 
 async def upsert_conversation(

@@ -63,7 +63,12 @@ class Settings(BaseSettings):
     meta_app_secret: str = ""
     meta_api_version: str = "v21.0"
     meta_redirect_uri: str = "http://localhost:8000/api/meta/oauth/callback"
-    meta_webhook_verify_token: str = "change-me-webhook-verify-token"
+    # Empty by default — set a long random value before exposing Meta webhooks
+    meta_webhook_verify_token: str = ""
+    # When true (behind a trusted reverse proxy), honor first X-Forwarded-For hop
+    trust_x_forwarded_for: bool = False
+    # Comma-separated hostnames for TrustedHostMiddleware (production)
+    trusted_hosts: str = "localhost,127.0.0.1"
     meta_oauth_scopes: str = (
         "pages_show_list,pages_messaging,pages_manage_metadata,"
         "pages_read_engagement,pages_manage_engagement,"
@@ -81,11 +86,22 @@ class Settings(BaseSettings):
 
     auth_rate_limit_per_minute: int = 10
     api_rate_limit_per_minute: int = 120
+    # Prefer Redis for rate limits when available; falls back to in-memory
+    rate_limit_use_redis: bool = True
 
     global_automation_enabled: bool = True
 
     upload_dir: str = "./uploads"
     max_upload_mb: int = 25
+    # ClamAV path; empty disables scanner (production should set / require)
+    clamav_scan_enabled: bool = True
+    clamav_clamscan_path: str = "clamscan"
+    # When true, uploads fail if ClamAV is unavailable (recommended for production)
+    clamav_fail_closed: bool = False
+
+    # Admin MFA: when true, admins must enable TOTP before production use is complete
+    mfa_required: bool = False
+    mfa_issuer: str = "A-clan Social AI"
     # Ops / Grok Bot assistant token (gitignored .env only). Empty disables token auth.
     ops_api_token: str = ""
 
@@ -104,7 +120,19 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [self.frontend_url, self.app_base_url]
+        origins = [self.frontend_url, self.app_base_url]
+        # Dedupe while preserving order
+        seen: set[str] = set()
+        out: list[str] = []
+        for o in origins:
+            if o and o not in seen:
+                seen.add(o)
+                out.append(o)
+        return out
+
+    @property
+    def trusted_hosts_list(self) -> list[str]:
+        return [h.strip() for h in self.trusted_hosts.split(",") if h.strip()]
 
 
 @lru_cache
