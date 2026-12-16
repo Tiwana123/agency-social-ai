@@ -9,7 +9,8 @@ pydantic-settings==2.6.1
 passlib[bcrypt]==1.7.4
 bcrypt==4.2.1
 argon2-cffi==23.1.0
-cryptography==46.0.7
+cryptography==50.0.2
+pyotp==2.9.0
 httpx==0.28.1
 python-multipart==0.0.31
 email-validator==2.2.0

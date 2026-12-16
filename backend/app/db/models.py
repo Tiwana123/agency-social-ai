@@ -130,6 +130,10 @@ class Admin(Base, TimestampMixin):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     display_name: Mapped[str] = mapped_column(String(200), default="Admin")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # TOTP MFA (secret stored Fernet-encrypted; never returned to clients)
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    mfa_secret_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    mfa_confirmed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Session(Base, TimestampMixin):
@@ -184,6 +188,8 @@ class SocialAccount(Base, TimestampMixin):
     __tablename__ = "social_accounts"
     __table_args__ = (
         UniqueConstraint("brand_id", "platform", "external_id", name="uq_brand_platform_external"),
+        # A given Meta Page / IG business account may belong to only one brand
+        UniqueConstraint("platform", "external_id", name="uq_platform_external_global"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=new_uuid)

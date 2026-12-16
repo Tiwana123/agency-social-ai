@@ -228,6 +228,20 @@ async def select_accounts(
 
     accounts: list[SocialAccount] = []
 
+    # Cross-brand uniqueness: refuse if another brand already owns this Page/IG id
+    conflict_fb = await db.execute(
+        select(SocialAccount).where(
+            SocialAccount.platform == SocialPlatform.facebook,
+            SocialAccount.external_id == page_id,
+            SocialAccount.brand_id != brand_id,
+        )
+    )
+    if conflict_fb.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This Facebook Page is already connected to another brand",
+        )
+
     # Upsert Facebook page
     existing_fb = await db.execute(
         select(SocialAccount).where(
@@ -253,6 +267,18 @@ async def select_accounts(
 
     ig = page.get("instagram_business_account") or {}
     if include_instagram and ig.get("id"):
+        conflict_ig = await db.execute(
+            select(SocialAccount).where(
+                SocialAccount.platform == SocialPlatform.instagram,
+                SocialAccount.external_id == ig["id"],
+                SocialAccount.brand_id != brand_id,
+            )
+        )
+        if conflict_ig.scalar_one_or_none() is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This Instagram account is already connected to another brand",
+            )
         existing_ig = await db.execute(
             select(SocialAccount).where(
                 SocialAccount.brand_id == brand_id,

@@ -63,9 +63,28 @@ URL extract/discovery blocks localhost, private IPs, link-local/metadata hosts, 
 
 See `scripts/restore-db-test.sh` for a non-destructive restore drill into a throwaway database.
 
+## MFA (TOTP)
+
+1. Sign in → Settings → **Multi-factor authentication** → Start MFA setup.  
+2. Scan `otpauth` URI / enter secret in an authenticator app.  
+3. Confirm with a 6-digit code (`POST /api/auth/mfa/enable`).  
+4. Later logins require password then MFA code.  
+5. Set `MFA_REQUIRED=true` before production so admins are prompted to enroll.
+
+## Malware scanning (uploads)
+
+- ClamAV (`clamscan`) when installed + definitions updated (`freshclam`).  
+- Always runs content heuristics (blocks PE/ELF/script-like payloads).  
+- Production: set `CLAMAV_FAIL_CLOSED=true` so uploads refuse if ClamAV is down.  
+- Interim without ClamAV: heuristics + strict type allowlist only (pdf/txt/md/csv).
+
+## Meta Page uniqueness
+
+Global unique constraint on `(platform, external_id)` prevents the same Meta Page/IG account from belonging to two brands. Webhook resolution refuses ambiguous multi-brand page_id matches.
+
 ## What this does **not** claim
 
 - Not a substitute for external penetration testing  
 - Not proof of host/network/firewall hardening  
 - HTTPS termination is the reverse-proxy/host responsibility — verify after deploy  
-- Malware scanning of uploads is signature/extension based, not a full AV product  
+- ClamAV is signature-based AV, not a guarantee against novel malware  

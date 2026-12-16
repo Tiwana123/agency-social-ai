@@ -85,6 +85,11 @@ export function SettingsPage() {
   const [message, setMessage] = useState("");
   const [reason, setReason] = useState("Manual emergency stop");
   const [busy, setBusy] = useState(false);
+  const [mfaEnabled, setMfaEnabled] = useState(false);
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaSecret, setMfaSecret] = useState("");
+  const [mfaUri, setMfaUri] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
 
   async function load() {
     setConfig(await api<AppConfig>("/api/settings/app-config"));
@@ -92,6 +97,9 @@ export function SettingsPage() {
     setMeta(await api<MetaSetup>("/api/settings/meta-setup"));
     setDemo(await api<DemoStatus>("/api/settings/demo"));
     setDerien(await api<DerienStatus>("/api/settings/derien-poc"));
+    const mfa = await api<{ mfa_enabled: boolean; mfa_required: boolean }>("/api/auth/mfa/status");
+    setMfaEnabled(mfa.mfa_enabled);
+    setMfaRequired(mfa.mfa_required);
   }
 
   useEffect(() => {
@@ -485,6 +493,76 @@ export function SettingsPage() {
       </div>
 
       <div className="panel">
+        <h2>Multi-factor authentication (TOTP)</h2>
+        <p style={{ color: "var(--text-muted)" }}>
+          {mfaEnabled
+            ? "MFA is enabled for this admin account."
+            : "Add an authenticator app for stronger admin login security."}
+          {mfaRequired ? " MFA is required by server policy." : ""}
+        </p>
+        {!mfaEnabled ? (
+          <div className="row-actions">
+            <button
+              className="btn"
+              type="button"
+              onClick={() =>
+                void (async () => {
+                  const setup = await api<{ otpauth_uri: string; secret: string }>(
+                    "/api/auth/mfa/setup",
+                    { method: "POST" },
+                  );
+                  setMfaUri(setup.otpauth_uri);
+                  setMfaSecret(setup.secret);
+                  setMessage("Scan the otpauth URI / enter the secret in your authenticator, then confirm.");
+                })()
+              }
+            >
+              Start MFA setup
+            </button>
+          </div>
+        ) : null}
+        {mfaSecret ? (
+          <div style={{ marginTop: "1rem" }}>
+            <p>
+              Secret (once): <code>{mfaSecret}</code>
+            </p>
+            <p style={{ wordBreak: "break-all", fontSize: "0.85rem" }}>
+              <code>{mfaUri}</code>
+            </p>
+            <div className="field">
+              <label htmlFor="mfa-confirm">Confirm code</label>
+              <input
+                id="mfa-confirm"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                minLength={6}
+                maxLength={8}
+              />
+            </div>
+            <button
+              className="btn"
+              type="button"
+              onClick={() =>
+                void (async () => {
+                  await api("/api/auth/mfa/enable", {
+                    method: "POST",
+                    body: JSON.stringify({ code: mfaCode }),
+                  });
+                  setMfaEnabled(true);
+                  setMfaSecret("");
+                  setMfaUri("");
+                  setMfaCode("");
+                  setMessage("MFA enabled");
+                })()
+              }
+            >
+              Enable MFA
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="panel">
         <h2>Change password</h2>
         <form onSubmit={(e) => void changePassword(e)}>
           <div className="field">
@@ -505,7 +583,7 @@ export function SettingsPage() {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               required
-              minLength={10}
+              minLength={12}
             />
           </div>
           <button className="btn" type="submit">

@@ -70,7 +70,7 @@ async def enforce_api_rate_limit(request: Request, call_next):
     if request.url.path.startswith("/api/"):
         # Meta webhook has its own auth; still rate-limit lightly via api bucket
         try:
-            api_rate_limit(request)
+            await api_rate_limit(request)
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     return await call_next(request)

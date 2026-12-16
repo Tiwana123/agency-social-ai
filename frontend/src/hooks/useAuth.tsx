@@ -9,10 +9,17 @@ import {
 import { api, ApiError } from "../api/client";
 import type { Admin } from "../types";
 
+interface LoginResult {
+  mfaRequired?: boolean;
+  mfaToken?: string;
+  mfaSetupRequired?: boolean;
+}
+
 interface AuthContextValue {
   admin: Admin | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<LoginResult>;
+  verifyMfa: (mfaToken: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -42,10 +49,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = async (email: string, password: string) => {
-    const session = await api<{ admin: Admin }>("/api/auth/login", {
+  const login = async (email: string, password: string): Promise<LoginResult> => {
+    const session = await api<{
+      admin?: Admin;
+      mfa_required?: boolean;
+      mfa_token?: string;
+      mfa_enabled?: boolean;
+      message?: string;
+    }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+    });
+    if (session.mfa_required && session.mfa_token) {
+      return { mfaRequired: true, mfaToken: session.mfa_token };
+    }
+    if (session.admin) {
+      setAdmin(session.admin);
+      return {
+        mfaSetupRequired: Boolean(session.mfa_required && !session.mfa_enabled),
+      };
+    }
+    throw new Error("Unexpected login response");
+  };
+
+  const verifyMfa = async (mfaToken: string, code: string) => {
+    const session = await api<{ admin: Admin }>("/api/auth/mfa/verify", {
+      method: "POST",
+      body: JSON.stringify({ mfa_token: mfaToken, code }),
     });
     setAdmin(session.admin);
   };
@@ -59,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ admin, loading, login, logout, refresh }}>
+    <AuthContext.Provider value={{ admin, loading, login, verifyMfa, logout, refresh }}>
       {children}
     </AuthContext.Provider>
   );

@@ -185,6 +185,10 @@ async def save_upload(brand_id: uuid.UUID, file: UploadFile) -> tuple[str, str]:
     if ext == ".pdf" and not data.startswith(b"%PDF"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PDF content")
 
+    from app.services.malware_scan import scan_bytes
+
+    scan_bytes(data, filename=safe_name)
+
     upload_root = Path(settings.upload_dir).resolve() / str(brand_id)
     upload_root.mkdir(parents=True, exist_ok=True)
     dest = (upload_root / f"{uuid.uuid4().hex}_{safe_name}").resolve()
