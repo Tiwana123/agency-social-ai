@@ -83,6 +83,7 @@ See `.env.example` for all variables. Important ones:
 | `DATABASE_URL` | Async Postgres URL |
 | `REDIS_URL` | ARQ worker queue |
 | `AI_PROVIDER` / `AI_API_KEY` / `AI_MODEL` | Default `demo` (no key); set `groq` + key for live AI |
+| `AI_FALLBACK_PROVIDER` / `GEMINI_API_KEY` / `GEMINI_MODEL` | Optional free-tier Gemini backup (`gemini`); see `docs/GEMINI_SETUP.md` |
 | `SEED_DEMO_DATA` | Seed fictional `[DEMO]` brands on boot (dev) |
 | `META_APP_ID` / `META_APP_SECRET` | Meta developer app |
 | `META_REDIRECT_URI` | Must match Meta app settings |

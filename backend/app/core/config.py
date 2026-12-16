@@ -33,11 +33,20 @@ class Settings(BaseSettings):
     session_ttl_hours: int = 168
     session_secure_cookie: bool = False
 
-    ai_provider: Literal["groq", "xai", "openai_compatible", "demo"] = "demo"
+    # Primary provider: demo | groq | gemini | xai | openai_compatible
+    ai_provider: Literal["groq", "gemini", "xai", "openai_compatible", "demo"] = "demo"
     ai_api_key: str = ""
     # Groq free-tier chat model (override via AI_MODEL; list via GET /openai/v1/models)
     ai_model: str = "openai/gpt-oss-20b"
     ai_base_url: str = ""
+    # Optional free-tier Gemini backup (GEMINI_API_KEY). Never enables paid billing.
+    # Set AI_FALLBACK_PROVIDER=gemini to try Gemini when Groq is rate-limited/unavailable.
+    # Set AI_PROVIDER=gemini to use Gemini as the primary provider.
+    ai_fallback_provider: Literal["none", "gemini"] = "gemini"
+    gemini_api_key: str = ""
+    # Free-tier Gemini model (override via GEMINI_MODEL). No auto-upgrade / paid tier.
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     ai_confidence_threshold: float = 0.65
     ai_grouping_window_seconds: int = 45
     # Free-tier protection (local caps — never auto-upgrade or bill).

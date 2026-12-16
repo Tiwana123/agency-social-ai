@@ -70,8 +70,14 @@ def test_rank_knowledge_finds_hyaluronic_price():
 
 @pytest.mark.asyncio
 async def test_ai_status_and_retry_when_rate_limited(
-    auth_client: AsyncClient, db_session: AsyncSession
+    auth_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ):
+    from app.core.config import get_settings
+
+    # Disable Gemini fallback so this test isolates primary quota blocking
+    monkeypatch.setenv("AI_FALLBACK_PROVIDER", "none")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    get_settings.cache_clear()
     usage_tracker.reset()
     status = await auth_client.get("/api/simulation/ai-status")
     assert status.status_code == 200
@@ -80,6 +86,7 @@ async def test_ai_status_and_retry_when_rate_limited(
     assert body["model"]
     assert body["local_max_requests_per_minute"] <= 10
     assert body["published_free_tier"]["rpd"] == 100
+    assert "fallback_provider" in body
 
     # Force a local provider cooldown and ensure retry refuses to invent
     usage_tracker.record_rate_limit(60, kind="rpd", detail="test daily cap")
