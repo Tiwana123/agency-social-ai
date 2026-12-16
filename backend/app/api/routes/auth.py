@@ -4,11 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 
 from app.api.deps import CurrentAdmin, DbSession
-from app.api.rate_limit import auth_rate_limit
+from app.api.rate_limit import auth_rate_limit, client_ip
 from app.core.config import get_settings
 from app.core.security import (
+    cookie_secure_flag,
     generate_session_token,
+    hash_password,
     hash_token,
+    needs_password_rehash,
     session_expiry,
     verify_password,
 )
@@ -18,6 +21,28 @@ from app.services.activity import log_activity
 
 router = APIRouter(prefix="/auth")
 settings = get_settings()
+
+
+def _set_session_cookie(response: Response, raw_token: str) -> None:
+    response.set_cookie(
+        key=settings.session_cookie_name,
+        value=raw_token,
+        httponly=True,
+        secure=cookie_secure_flag(),
+        samesite="lax",
+        max_age=settings.session_ttl_hours * 3600,
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=settings.session_cookie_name,
+        path="/",
+        httponly=True,
+        secure=cookie_secure_flag(),
+        samesite="lax",
+    )
 
 
 @router.post("/login", response_model=SessionOut)
@@ -33,7 +58,18 @@ async def login(
     )
     admin = result.scalar_one_or_none()
     if admin is None or not verify_password(body.password, admin.password_hash):
+        await log_activity(
+            db,
+            action="login_failed",
+            message=f"Failed login for {body.email.lower().strip()} from {client_ip(request)}",
+            category=ActivityCategory.auth,
+            meta={"ip": client_ip(request)},
+        )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+
+    # Transparent upgrade bcrypt → argon2id on successful login
+    if needs_password_rehash(admin.password_hash):
+        admin.password_hash = hash_password(body.password)
 
     raw_token = generate_session_token()
     session = Session(
@@ -41,7 +77,7 @@ async def login(
         token_hash=hash_token(raw_token),
         expires_at=session_expiry(),
         user_agent=(request.headers.get("user-agent") or "")[:512],
-        ip_address=(request.client.host if request.client else None),
+        ip_address=client_ip(request)[:64],
     )
     db.add(session)
     await log_activity(
@@ -53,15 +89,7 @@ async def login(
     )
     await db.flush()
 
-    response.set_cookie(
-        key=settings.session_cookie_name,
-        value=raw_token,
-        httponly=True,
-        secure=settings.session_secure_cookie or settings.is_production,
-        samesite="lax",
-        max_age=settings.session_ttl_hours * 3600,
-        path="/",
-    )
+    _set_session_cookie(response, raw_token)
     return SessionOut(admin=AdminOut.model_validate(admin), expires_at=session.expires_at)
 
 
@@ -78,7 +106,7 @@ async def logout(
         session = result.scalar_one_or_none()
         if session and session.revoked_at is None:
             session.revoked_at = datetime.now(timezone.utc)
-    response.delete_cookie(settings.session_cookie_name, path="/")
+    _clear_session_cookie(response)
     await log_activity(
         db,
         action="logout",

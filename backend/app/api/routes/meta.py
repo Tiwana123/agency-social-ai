@@ -182,10 +182,16 @@ async def webhook_verify(
     hub_verify_token: str | None = Query(None, alias="hub.verify_token"),
     hub_challenge: str | None = Query(None, alias="hub.challenge"),
 ):
+    import hmac as _hmac
+
+    cfg = get_settings()
+    expected = (cfg.meta_webhook_verify_token or "").strip()
+    provided = (hub_verify_token or "").strip()
     if (
         hub_mode == "subscribe"
-        and hub_verify_token
-        and hub_verify_token == settings.meta_webhook_verify_token
+        and expected
+        and provided
+        and _hmac.compare_digest(provided, expected)
         and hub_challenge is not None
     ):
         return PlainTextResponse(content=hub_challenge)
@@ -194,11 +200,24 @@ async def webhook_verify(
 
 @router.post("/webhook")
 async def webhook_receive(request: Request, db: DbSession):
+    import json as _json
+
+    cfg = get_settings()
     raw = await request.body()
     signature = request.headers.get("x-hub-signature-256")
-    if settings.meta_app_secret:
-        if not verify_meta_signature(raw, signature):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
-    payload = await request.json()
+    # Always require a configured app secret + valid signature (fail closed)
+    if not (cfg.meta_app_secret or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Webhook not configured",
+        )
+    if not verify_meta_signature(raw, signature):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
+    try:
+        payload = _json.loads(raw.decode("utf-8") or "{}")
+    except (UnicodeDecodeError, _json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid payload")
     result = await process_meta_webhook(db, payload)
     return {"ok": True, **result}

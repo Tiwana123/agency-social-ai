@@ -37,7 +37,7 @@ interface MetaSetup {
   app_secret_set: boolean;
   redirect_uri: string;
   webhook_url: string;
-  webhook_verify_token_hint: string;
+  webhook_verify_token_set: boolean;
   api_version: string;
   scopes: string[];
   steps: string[];
@@ -308,7 +308,9 @@ export function SettingsPage() {
                 <tr>
                   <td>Verify token</td>
                   <td>
-                    <code>{meta.webhook_verify_token_hint}</code> (from META_WEBHOOK_VERIFY_TOKEN)
+                    {meta.webhook_verify_token_set
+                      ? "Set in server .env (value never shown)"
+                      : "Not set — add META_WEBHOOK_VERIFY_TOKEN to .env"}
                   </td>
                 </tr>
                 <tr>

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -10,7 +12,10 @@ from passlib.context import CryptContext
 
 from app.core.config import get_settings
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+logger = logging.getLogger(__name__)
+
+# Prefer Argon2id for new hashes; keep bcrypt for existing admin rows.
+pwd_context = CryptContext(schemes=["argon2", "bcrypt"], deprecated="auto")
 
 
 def hash_password(password: str) -> str:
@@ -18,7 +23,17 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return pwd_context.verify(password, password_hash)
+    try:
+        return pwd_context.verify(password, password_hash)
+    except Exception:  # noqa: BLE001 — malformed hash must not crash login
+        return False
+
+
+def needs_password_rehash(password_hash: str) -> bool:
+    try:
+        return pwd_context.needs_update(password_hash)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def generate_session_token() -> str:
@@ -35,16 +50,17 @@ def session_expiry(hours: int | None = None) -> datetime:
     return datetime.now(timezone.utc) + timedelta(hours=ttl)
 
 
-def _fernet() -> Fernet:
+def _get_fernet() -> Fernet:
     settings = get_settings()
     key = settings.token_encryption_key.strip()
-    if not key:
-        # Deterministic fallback for local/dev only — never use in production without setting key
-        derived = hashlib.sha256(settings.secret_key.encode("utf-8")).digest()
-        import base64
-
-        key = base64.urlsafe_b64encode(derived).decode("ascii")
-    return Fernet(key.encode("utf-8") if not key.startswith("gAAAA") else key.encode("utf-8"))
+    if key:
+        return Fernet(key.encode("utf-8"))
+    if settings.is_production:
+        raise RuntimeError("TOKEN_ENCRYPTION_KEY is required in production")
+    # Dev fallback only — never use in production
+    logger.warning("Deriving Fernet key from SECRET_KEY (development only)")
+    derived = base64.urlsafe_b64encode(hashlib.sha256(settings.secret_key.encode()).digest())
+    return Fernet(derived)
 
 
 def encrypt_secret(plaintext: str) -> str:
@@ -62,18 +78,6 @@ def decrypt_secret(ciphertext: str) -> str:
         return f.decrypt(ciphertext.encode("utf-8")).decode("utf-8")
     except InvalidToken as exc:
         raise ValueError("Failed to decrypt secret; check TOKEN_ENCRYPTION_KEY") from exc
-
-
-def _get_fernet() -> Fernet:
-    settings = get_settings()
-    key = settings.token_encryption_key.strip()
-    if key:
-        return Fernet(key.encode("utf-8"))
-    # Dev fallback: derive from SECRET_KEY so local boots without Fernet generate
-    import base64
-
-    derived = base64.urlsafe_b64encode(hashlib.sha256(settings.secret_key.encode()).digest())
-    return Fernet(derived)
 
 
 def verify_meta_signature(raw_body: bytes, signature_header: str | None) -> bool:
@@ -94,3 +98,8 @@ def verify_meta_signature(raw_body: bytes, signature_header: str | None) -> bool
 
 def generate_oauth_state() -> str:
     return secrets.token_urlsafe(32)
+
+
+def cookie_secure_flag() -> bool:
+    settings = get_settings()
+    return bool(settings.session_secure_cookie or settings.is_production)

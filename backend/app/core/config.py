@@ -63,7 +63,12 @@ class Settings(BaseSettings):
     meta_app_secret: str = ""
     meta_api_version: str = "v21.0"
     meta_redirect_uri: str = "http://localhost:8000/api/meta/oauth/callback"
-    meta_webhook_verify_token: str = "change-me-webhook-verify-token"
+    # Empty by default — set a long random value before exposing Meta webhooks
+    meta_webhook_verify_token: str = ""
+    # When true (behind a trusted reverse proxy), honor first X-Forwarded-For hop
+    trust_x_forwarded_for: bool = False
+    # Comma-separated hostnames for TrustedHostMiddleware (production)
+    trusted_hosts: str = "localhost,127.0.0.1"
     meta_oauth_scopes: str = (
         "pages_show_list,pages_messaging,pages_manage_metadata,"
         "pages_read_engagement,pages_manage_engagement,"
@@ -104,7 +109,19 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        return [self.frontend_url, self.app_base_url]
+        origins = [self.frontend_url, self.app_base_url]
+        # Dedupe while preserving order
+        seen: set[str] = set()
+        out: list[str] = []
+        for o in origins:
+            if o and o not in seen:
+                seen.add(o)
+                out.append(o)
+        return out
+
+    @property
+    def trusted_hosts_list(self) -> list[str]:
+        return [h.strip() for h in self.trusted_hosts.split(",") if h.strip()]
 
 
 @lru_cache

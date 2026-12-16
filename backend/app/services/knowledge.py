@@ -87,12 +87,22 @@ async def extract_url_content(url: str) -> tuple[str, str | None]:
     Shopify product pages prefer the storefront `.js` JSON endpoint so prices and
     titles stay structured; other pages fall back to HTML text extraction.
     """
+    from app.core.redact import safe_client_error
+    from app.core.ssrf import assert_public_http_url
+
+    url = assert_public_http_url(url)
     try:
-        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+        # follow_redirects=False then re-check each hop against SSRF rules
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
             product_js = _shopify_product_json_url(url)
             if product_js:
+                assert_public_http_url(product_js)
                 js_resp = await client.get(product_js, headers=_UA)
-                if js_resp.status_code < 400:
+                if js_resp.is_redirect:
+                    loc = js_resp.headers.get("location")
+                    if loc:
+                        assert_public_http_url(urlparse(loc).geturl() if "://" in loc else url)
+                elif js_resp.status_code < 400:
                     try:
                         data = js_resp.json()
                         if isinstance(data, dict) and data.get("title"):
@@ -100,12 +110,27 @@ async def extract_url_content(url: str) -> tuple[str, str | None]:
                     except (json.JSONDecodeError, ValueError):
                         pass
 
-            resp = await client.get(url, headers=_UA)
-            resp.raise_for_status()
+            current = url
+            resp = None
+            for _ in range(5):
+                assert_public_http_url(current)
+                resp = await client.get(current, headers=_UA)
+                if resp.is_redirect:
+                    loc = resp.headers.get("location")
+                    if not loc:
+                        break
+                    current = loc if "://" in loc else f"{urlparse(current).scheme}://{urlparse(current).netloc}{loc}"
+                    continue
+                resp.raise_for_status()
+                break
+            if resp is None or resp.is_redirect:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Too many redirects")
+    except HTTPException:
+        raise
     except httpx.HTTPError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Failed to fetch URL: {exc}",
+            detail=safe_client_error(exc, fallback="Failed to fetch URL"),
         ) from exc
 
     soup = BeautifulSoup(resp.text, "html.parser")
@@ -120,6 +145,17 @@ async def extract_url_content(url: str) -> tuple[str, str | None]:
     return text, title
 
 
+_ALLOWED_UPLOAD_EXT = {".pdf", ".txt", ".md", ".csv"}
+_ALLOWED_UPLOAD_MIME = {
+    "application/pdf",
+    "text/plain",
+    "text/markdown",
+    "text/csv",
+    "application/csv",
+    "application/octet-stream",  # browsers sometimes omit MIME for .txt/.md
+}
+
+
 async def save_upload(brand_id: uuid.UUID, file: UploadFile) -> tuple[str, str]:
     max_bytes = settings.max_upload_mb * 1024 * 1024
     data = await file.read()
@@ -129,19 +165,41 @@ async def save_upload(brand_id: uuid.UUID, file: UploadFile) -> tuple[str, str]:
             detail=f"File exceeds {settings.max_upload_mb}MB limit",
         )
 
-    upload_root = Path(settings.upload_dir) / str(brand_id)
-    upload_root.mkdir(parents=True, exist_ok=True)
     safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", file.filename or "upload.bin")
-    dest = upload_root / f"{uuid.uuid4().hex}_{safe_name}"
+    # Path traversal / hidden absolute names
+    safe_name = Path(safe_name).name
+    lower = safe_name.lower()
+    ext = Path(lower).suffix
+    if ext not in _ALLOWED_UPLOAD_EXT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File type not allowed (pdf, txt, md, csv only)",
+        )
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type and content_type not in _ALLOWED_UPLOAD_MIME:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File content type not allowed",
+        )
+    # PDF magic header check
+    if ext == ".pdf" and not data.startswith(b"%PDF"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PDF content")
+
+    upload_root = Path(settings.upload_dir).resolve() / str(brand_id)
+    upload_root.mkdir(parents=True, exist_ok=True)
+    dest = (upload_root / f"{uuid.uuid4().hex}_{safe_name}").resolve()
+    try:
+        dest.relative_to(upload_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid path") from exc
     async with aiofiles.open(dest, "wb") as f:
         await f.write(data)
 
     text = ""
-    lower = safe_name.lower()
     if lower.endswith(".pdf"):
         reader = PdfReader(str(dest))
         parts = []
-        for page in reader.pages:
+        for page in reader.pages[:50]:  # cap pages to limit resource abuse
             parts.append(page.extract_text() or "")
         text = "\n".join(parts).strip()
     elif lower.endswith((".txt", ".md", ".csv")):
@@ -151,7 +209,8 @@ async def save_upload(brand_id: uuid.UUID, file: UploadFile) -> tuple[str, str]:
 
     if not text.strip():
         text = f"[Binary or empty document stored at {dest.name}]"
-    return str(dest), text[:100_000]
+    # Return brand-relative path only (never absolute server path in API)
+    return f"{brand_id}/{dest.name}", text[:100_000]
 
 
 def _normalize(text: str) -> set[str]:

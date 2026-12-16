@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.security import encrypt_secret, generate_oauth_state
+from app.core.security import decrypt_secret, encrypt_secret, generate_oauth_state
 from app.db.models import (
     AccountConnectionStatus,
     ActivityCategory,
@@ -135,11 +135,31 @@ async def handle_oauth_callback(
     oauth_state.consumed_at = datetime.now(timezone.utc)
     token_data = await exchange_code(code)
     pages = await fetch_pages(token_data["access_token"])
+    # Never persist plaintext page access tokens in JSONB
+    pages_safe: list[dict[str, Any]] = []
+    for p in pages:
+        ig = p.get("instagram_business_account") or {}
+        pages_safe.append(
+            {
+                "id": p.get("id"),
+                "name": p.get("name"),
+                "access_token_encrypted": encrypt_secret(p["access_token"])
+                if p.get("access_token")
+                else "",
+                "instagram_business_account": {
+                    "id": ig.get("id"),
+                    "username": ig.get("username"),
+                    "name": ig.get("name"),
+                }
+                if ig
+                else {},
+            }
+        )
 
     pending = MetaPendingSelection(
         brand_id=oauth_state.brand_id,
         user_token_encrypted=encrypt_secret(token_data["access_token"]),
-        pages_json=pages,
+        pages_json=pages_safe,
         expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
     )
     db.add(pending)
@@ -160,7 +180,7 @@ async def handle_oauth_callback(
                 "name": p.get("name"),
                 "instagram": (p.get("instagram_business_account") or {}),
             }
-            for p in pages
+            for p in pages_safe
         ],
     }
 
@@ -192,7 +212,17 @@ async def select_accounts(
     if page is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Page not in pending list")
 
-    page_token = page.get("access_token")
+    page_token = ""
+    if page.get("access_token_encrypted"):
+        try:
+            page_token = decrypt_secret(page["access_token_encrypted"])
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Page token unavailable"
+            ) from exc
+    elif page.get("access_token"):
+        # Legacy pending rows (pre-hardening) — accept once then require reconnect
+        page_token = page.get("access_token") or ""
     if not page_token:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Page token missing")
 

@@ -90,6 +90,9 @@ async def upsert_source(
 
 async def discover_website_page_urls(root_url: str, *, max_products: int = 40) -> list[str]:
     """Discover policy + product URLs from a Shopify-style storefront."""
+    from app.core.ssrf import assert_public_http_url
+
+    root_url = assert_public_http_url(root_url)
     root = root_url.rstrip("/") + "/"
     parsed = urlparse(root)
     origin = f"{parsed.scheme}://{parsed.netloc}"
@@ -108,7 +111,7 @@ async def discover_website_page_urls(root_url: str, *, max_products: int = 40) -
         urls.append(urljoin(origin + "/", path.lstrip("/")))
 
     try:
-        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
             robots = await client.get(
                 f"{origin}/robots.txt", headers={"User-Agent": "AclanSocialAI/1.0"}
             )
