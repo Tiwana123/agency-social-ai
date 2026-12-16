@@ -4,6 +4,7 @@ import { useAuth } from "../hooks/useAuth";
 
 const NAV = [
   { to: "/", label: "Overview", end: true },
+  { to: "/workflow", label: "Workflow" },
   { to: "/inbox", label: "Unified Inbox" },
   { to: "/simulation-lab", label: "Simulation Lab" },
   { to: "/escalations", label: "Escalations" },

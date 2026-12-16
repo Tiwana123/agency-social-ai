@@ -28,6 +28,8 @@ In the app nav: **Simulation Lab** (`/simulation-lab`).
 Configured model: `openai/gpt-oss-20b` via `AI_PROVIDER=groq`.
 Optional free-tier backup: `AI_FALLBACK_PROVIDER=gemini` + `GEMINI_API_KEY` (see `docs/GEMINI_SETUP.md`).
 
+End-to-end customer journey (implemented / simulated / pending): [WORKFLOW.md](./WORKFLOW.md) and in-app **Workflow**.
+
 Published Free Plan ceilings for that model (org-wide): **10 RPM · 100 RPD · 8K TPM · 200K TPD**.
 
 Local safety cap (`AI_MAX_REQUESTS_PER_MINUTE`) is set to **8** (under Groq’s 10 RPM). Hitting provider RPD/RPM/TPM returns 429 → outcome `rate_limited` with a holding message — **answers are never invented**.
